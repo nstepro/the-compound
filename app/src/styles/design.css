@@ -561,6 +561,7 @@ body {
   color: var(--ink-soft);
 }
 .ad__drill-meta { display: none; }
+.ad__detail-contact { display: grid; gap: 4px; }
 .ad__k {
   font-family: var(--font-grot);
   font-weight: 600;
@@ -917,7 +918,7 @@ body {
 .ads-wall.is-list .ad .ad__details {
   grid-column: 1 / -1;
   grid-row: 2;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 0.8fr);
   align-items: start;
   gap: 10px 26px;
 }
@@ -933,7 +934,7 @@ body {
   display: block;
   font-size: 0.62rem;
 }
-.ads-wall.is-list .ad.is-open .ad__details .ad__links { flex-wrap: wrap; }
+.ads-wall.is-list .ad.is-open .ad__details .ad__links { flex-wrap: wrap; margin-top: 0; }
 .ads-wall.is-list .ad.is-open.has-quote .ad__details { grid-row: 3; }
 
 /* ------------------------------------------------------------- Map view
@@ -1962,6 +1963,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
   .ads-wall.is-list .ad.is-open.has-tagline .ad__details,
   .ads-wall.is-list .ad.is-open.has-quote .ad__details { grid-row: 3; }
   .ads-wall.is-list .ad.is-open.has-tagline.has-quote .ad__details { grid-row: 4; }
+  .ads-wall.is-list .ad.is-open .ad__details { grid-template-columns: 1fr; }
   .map-frame { padding: 4px; }
   .map-frame::after { inset: 6px; }
   .map-canvas { height: 62vh; min-height: 380px; }

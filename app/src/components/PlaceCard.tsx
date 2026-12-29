@@ -123,14 +123,18 @@ export function PlaceCard({ place, adStyle, isOpen, onToggle }: PlaceCardProps) 
             {tags && <span className="ad__tags">{tags}</span>}
           </div>
         )}
-        {place.address && (
-          <div>
-            <span className="ad__k">Where</span> {place.address}
-          </div>
-        )}
-        {place.phone && (
-          <div>
-            <span className="ad__k">Call</span> {place.phone}
+        {(place.address || place.phone) && (
+          <div className="ad__detail-contact">
+            {place.address && (
+              <div>
+                <span className="ad__k">Where</span> {place.address}
+              </div>
+            )}
+            {place.phone && (
+              <div>
+                <span className="ad__k">Call</span> {place.phone}
+              </div>
+            )}
           </div>
         )}
         {hoursLines.length > 0 && (
