@@ -907,6 +907,7 @@ body {
 
 .map-frame {
   position: relative;
+  isolation: isolate;
   padding: 6px;
   background: var(--card);
 }
