@@ -16,10 +16,7 @@ heroku create your-app-name
 ```
 
 ### 2. Configure Environment Variables
-Set up required environment variables:
-```bash
-heroku config:set VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token_here
-```
+Set up required environment variables (see `ENVIRONMENT_VARIABLES.md`).
 
 ### 3. Configure Build Settings
 Heroku will automatically detect this as a Node.js app and:
@@ -84,7 +81,7 @@ Heroku uses **config vars** instead of `.env` files for environment variables:
 #### Setting Config Vars (CLI)
 ```bash
 # Set individual variables
-heroku config:set VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token_here
+heroku config:set OPENAI_API_KEY=your_openai_api_key
 
 # Set multiple variables
 heroku config:set VITE_API_URL=https://api.example.com VITE_APP_NAME="Teddy Sheddy"
@@ -186,7 +183,6 @@ After setting up your credentials, deploy with:
 ```bash
 # Set all required environment variables
 heroku config:set \
-  VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token \
   GOOGLE_PLACES_API_KEY=your_places_api_key \
   GOOGLE_DOC_ID=your_google_doc_id \
   GOOGLE_APPLICATION_CREDENTIALS_JSON='{"type":"service_account",...}' \
@@ -208,7 +204,6 @@ git subtree push --prefix app heroku main
 ### Current Environment Variables Needed
 
 Your app currently uses:
-- `VITE_MAPBOX_ACCESS_TOKEN` - Required for the map functionality
 - `GOOGLE_PLACES_API_KEY` - Required for place enrichment
 - `GOOGLE_DOC_ID` - Required for parsing Google Docs
 - `GOOGLE_APPLICATION_CREDENTIALS_JSON` - Service account credentials (JSON)
@@ -227,7 +222,6 @@ Your app currently uses:
 For local development, copy `.env.example` to `.env` (already in `.gitignore`):
 ```bash
 # .env (DO NOT COMMIT THIS FILE)
-VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token_here
 GOOGLE_PLACES_API_KEY=your_places_api_key
 GOOGLE_DOC_ID=your_google_doc_id
 GOOGLE_APPLICATION_CREDENTIALS=./credentials.json
@@ -239,13 +233,12 @@ RATE_LIMIT_WINDOW_MS=900000
 RATE_LIMIT_MAX_ATTEMPTS=5
 GOOGLE_CLOUD_STORAGE_BUCKET=your-bucket-name
 GOOGLE_CLOUD_STORAGE_FILE_NAME=compound-places.json
-GOOGLE_CLOUD_STORAGE_ENABLED=true
+GOOGLE_CLOUD_STORAGE_ENABLED=false
 ```
 
 **Pro tip:** Use the committed `.env.example` as a template:
 ```bash
 # .env.example → copy to .env and fill in your actual values
-VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token_here
 GOOGLE_PLACES_API_KEY=your_places_api_key
 GOOGLE_DOC_ID=your_google_doc_id
 GOOGLE_APPLICATION_CREDENTIALS=./credentials.json
@@ -257,7 +250,7 @@ RATE_LIMIT_WINDOW_MS=900000
 RATE_LIMIT_MAX_ATTEMPTS=5
 GOOGLE_CLOUD_STORAGE_BUCKET=your-bucket-name
 GOOGLE_CLOUD_STORAGE_FILE_NAME=compound-places.json
-GOOGLE_CLOUD_STORAGE_ENABLED=true
+GOOGLE_CLOUD_STORAGE_ENABLED=false
 ```
 
 ## Notes

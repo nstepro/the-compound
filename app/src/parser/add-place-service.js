@@ -1,17 +1,16 @@
-const fs = require('fs');
-const path = require('path');
 const { config } = require('./config');
 const { logger } = require('./logger');
 const { googleDocsService } = require('./google-docs');
 const { openaiService } = require('./openai-service');
 const { webEnrichmentService } = require('./web-enrichment-service');
-const { googleCloudStorageService } = require('./google-cloud-storage');
 const { validatePlace } = require('./schema');
 const { parser } = require('./parser');
+const { withStorageLock } = require('./storage-lock');
+const { loadPlacesDocument, savePlacesDocument } = require('./places-store');
 const { normalizeName, findDuplicate, buildMapsLink } = require('./add-place-utils');
 
 const MAX_TEXT_LENGTH = 500;
-const MAX_NOTES_LENGTH = 500;
+const MAX_QUOTE_LENGTH = 500;
 
 function generatePlaceId(name) {
   return parser.generatePlaceId(name);
@@ -45,8 +44,14 @@ function formatPlaceSummary(place) {
     `Category: ${place.category}`,
     `Type: ${place.type}`,
   ];
+  if (place.tagline) {
+    lines.push(`Tagline: ${place.tagline}`);
+  }
+  if (place.quote) {
+    lines.push(`Quote: ${place.quote}`);
+  }
   if (place.description) {
-    lines.push(`Description: ${place.description}`);
+    lines.push(`Description (search): ${place.description}`);
   }
   if (place.address) {
     lines.push(`Address: ${place.address}`);
@@ -57,9 +62,6 @@ function formatPlaceSummary(place) {
   if (place.hours) {
     const hoursStr = Array.isArray(place.hours) ? place.hours.join('; ') : place.hours;
     lines.push(`Hours: ${hoursStr}`);
-  }
-  if (place.notes) {
-    lines.push(`Notes: ${place.notes}`);
   }
   if (place.mapsLink) {
     lines.push(`Maps: ${place.mapsLink}`);
@@ -79,21 +81,9 @@ function mapSearchCandidate(result) {
 
 async function loadExistingOutput() {
   try {
-    if (config.googleCloudStorage.enabled) {
-      const content = await googleCloudStorageService.downloadFile();
-      if (content) {
-        return content;
-      }
-    } else {
-      const appRoot = path.join(__dirname, '../..');
-      const outputPath = path.join(appRoot, 'src', 'parser', 'output', parser.outputFilename);
-      const publicPath = path.join(appRoot, 'public', 'compound-places.json');
-
-      for (const filePath of [outputPath, publicPath]) {
-        if (fs.existsSync(filePath)) {
-          return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        }
-      }
+    const doc = await loadPlacesDocument();
+    if (doc && Array.isArray(doc.places)) {
+      return doc;
     }
   } catch (error) {
     logger.warn('Failed to load existing output:', error);
@@ -132,17 +122,18 @@ async function enrichSinglePlace(stub) {
   };
 }
 
-function buildStubFromCandidate(llmPlace, candidate, userText, notes) {
+function buildStubFromCandidate(llmPlace, candidate, userText, quote) {
   const name = candidate?.name || llmPlace.name;
   const origText =
     llmPlace.origText ||
-    `**${name}**${llmPlace.description ? ` — ${llmPlace.description}` : ''}${notes ? `. ${notes}` : ''}`;
+    `**${name}**${llmPlace.description ? ` — ${llmPlace.description}` : ''}${quote ? `. ${quote}` : ''}`;
 
   return {
     name,
     type: llmPlace.type || 'other',
     description: llmPlace.description || null,
-    notes: notes || llmPlace.notes || null,
+    tagline: llmPlace.tagline || null,
+    quote: quote || llmPlace.quote || null,
     category: llmPlace.category,
     origText,
     emoji: llmPlace.emoji,
@@ -153,25 +144,25 @@ function buildStubFromCandidate(llmPlace, candidate, userText, notes) {
 }
 
 class AddPlaceService {
-  validateInput(text, notes) {
+  validateInput(text, quote) {
     if (!text || typeof text !== 'string' || !text.trim()) {
       throw new Error('text is required');
     }
     if (text.length > MAX_TEXT_LENGTH) {
       throw new Error(`text must be at most ${MAX_TEXT_LENGTH} characters`);
     }
-    if (notes != null) {
-      if (typeof notes !== 'string') {
-        throw new Error('notes must be a string');
+    if (quote != null) {
+      if (typeof quote !== 'string') {
+        throw new Error('quote must be a string');
       }
-      if (notes.length > MAX_NOTES_LENGTH) {
-        throw new Error(`notes must be at most ${MAX_NOTES_LENGTH} characters`);
+      if (quote.length > MAX_QUOTE_LENGTH) {
+        throw new Error(`quote must be at most ${MAX_QUOTE_LENGTH} characters`);
       }
     }
   }
 
-  async preview({ text, notes, selectedPlaceId }) {
-    this.validateInput(text, notes);
+  async preview({ text, quote, selectedPlaceId }) {
+    this.validateInput(text, quote);
 
     const docId = config.google.docId;
     const document = await googleDocsService.getDocumentContent(docId);
@@ -183,7 +174,7 @@ class AddPlaceService {
 
     const llmPlace = await openaiService.parseFreeTextPlace(
       text.trim(),
-      notes?.trim() || '',
+      quote?.trim() || '',
       sectionTitles
     );
 
@@ -224,7 +215,7 @@ class AddPlaceService {
     }
 
     if (!chosen && searchResults.length === 0) {
-      const stub = buildStubFromCandidate(llmPlace, null, text, notes?.trim());
+      const stub = buildStubFromCandidate(llmPlace, null, text, quote?.trim());
       stub.category = category;
       const enriched = await enrichSinglePlace(stub);
       return this.buildPreviewResult(enriched, existingPlaces, docMarkdown.content, {
@@ -241,7 +232,7 @@ class AddPlaceService {
       };
     }
 
-    const stub = buildStubFromCandidate(llmPlace, mapSearchCandidate(chosen), text, notes?.trim());
+    const stub = buildStubFromCandidate(llmPlace, mapSearchCandidate(chosen), text, quote?.trim());
     stub.category = category;
     const enriched = await enrichSinglePlace(stub);
 
@@ -298,6 +289,10 @@ class AddPlaceService {
   }
 
   async commit({ proposedPlace, forceDuplicate }) {
+    return withStorageLock(() => this._commit({ proposedPlace, forceDuplicate }));
+  }
+
+  async _commit({ proposedPlace, forceDuplicate }) {
     if (!proposedPlace || typeof proposedPlace !== 'object') {
       throw new Error('proposedPlace is required');
     }
@@ -366,16 +361,7 @@ class AddPlaceService {
         places: [...existingPlaces, validated],
       };
 
-      await parser.saveOutput(merged);
-
-      if (!config.googleCloudStorage.enabled) {
-        const appRoot = path.join(__dirname, '../..');
-        const outputPath = path.join(appRoot, 'src', 'parser', 'output', parser.outputFilename);
-        const publicPath = path.join(appRoot, 'public', 'compound-places.json');
-        if (fs.existsSync(outputPath)) {
-          fs.copyFileSync(outputPath, publicPath);
-        }
-      }
+      await savePlacesDocument(merged);
 
       logger.info(`Add place committed: ${validated.id} (${validated.name})`);
 

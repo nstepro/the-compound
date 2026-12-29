@@ -2,46 +2,59 @@ export interface Place {
   id: string;
   name: string;
   type: string;
-  description: string | null;
-  website: string | null;
-  address: string | null;
-  mapsLink: string | null;
-  phone: string | null;
-  priceRange: string | null;
-  rating: number | null;
-  hours: string | Record<string, string> | null;
-  notes: string | null;
-  tags: string[];
-  coordinates: {
+  description?: string | null;
+  tagline?: string | null;
+  quote?: string | null;
+  website?: string | null;
+  url?: string | null;
+  address?: string | null;
+  mapsLink?: string | null;
+  phone?: string | null;
+  priceRange?: string | null;
+  rating?: number | null;
+  reviewCount?: number | null;
+  hours?: string | string[] | Record<string, string> | null;
+  rawHours?: string[] | null;
+  tags?: string[];
+  coordinates?: {
     lat: number;
     lng: number;
   } | null;
-  origText: string;
+  origText?: string;
   category: string;
-  enrichmentStatus: {
+  photo?: string | null;
+  photoAlt?: string | null;
+  lockedFields?: string[];
+  enrichmentStatus?: {
     enriched: boolean;
-    enrichedAt: string;
-    enrichmentVersion: string;
+    enrichedAt?: string;
+    enrichmentVersion?: string;
+    source?: string;
+    place_id?: string;
+    confidence?: string;
+    reason?: string;
+    searchResultsCount?: number;
   };
   starred?: boolean;
-  emoji?: string;
+  emoji?: string | null;
 }
 
 export interface PlacesData {
   metadata: {
     generatedAt: string;
     totalPlaces: number;
-    sourceDocId: string;
-    sourceDocTitle: string;
-    parserVersion: string;
-    enrichmentVersion: string;
-    summary: string;
-    categories: string[];
-    enrichmentStats: {
+    sourceDocId?: string;
+    sourceDocTitle?: string;
+    parserVersion?: string;
+    enrichmentVersion?: string;
+    summary?: string;
+    categories?: string[];
+    enrichmentStats?: {
       totalPlaces: number;
       enrichedPlaces: number;
       skippedPlaces: number;
     };
+    houseMechanics?: unknown;
   };
   places: Place[];
 }
@@ -96,4 +109,4 @@ export interface TideMonth {
   footnotes: string[];
   stale: boolean;
   generatedAt: string;
-} 
+}

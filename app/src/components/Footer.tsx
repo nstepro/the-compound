@@ -1,34 +1,22 @@
-import { Box, Text } from '@mantine/core';
-import { Link } from 'react-router-dom';
+interface FooterProps {
+  onOpenAdmin: () => void;
+}
 
-export function Footer() {
+export function Footer({ onOpenAdmin }: FooterProps) {
   return (
-    <Box 
-      component="footer" 
-      mt="xl" 
-      mb="md"
-      pt="md" 
-      style={{
-        textAlign: 'center'
-      }}
-    >
-      <Text size="sm" c="dimmed">
-        {/* Add your addresses here */}
-        Teddy (Sheddy Resident), Webmaster • Hosted by Geocities
-        {' • '}
-        <Text 
-          component={Link} 
-          to="/admin" 
-          size="sm" 
-          c="dimmed"
-          style={{ 
-            textDecoration: 'underline',
-            cursor: 'pointer'
-          }}
-        >
-          Admin
-        </Text>
-      </Text>
-    </Box>
+    <footer className="site-footer">
+      <img className="drawing drawing--duck site-footer__duck" src="/drawings/oAFOu01.svg" alt="" />
+      Teddy (Sheddy Resident), Webmaster &middot; Hosted by Geocities
+      <span className="site-footer__sep">•</span>
+      <a
+        href="/admin"
+        onClick={(event) => {
+          event.preventDefault();
+          onOpenAdmin();
+        }}
+      >
+        Admin
+      </a>
+    </footer>
   );
-} 
+}

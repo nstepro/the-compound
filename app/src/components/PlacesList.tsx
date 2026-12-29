@@ -1,14 +1,15 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Container, Title, Text, Group, TextInput, SimpleGrid, LoadingOverlay, Alert, Tabs, Center, Loader, Accordion, Button, Code, Switch, Flex, Stack, Box } from '@mantine/core';
-import { IconSearch, IconAlertCircle, IconLayoutList, IconMap, IconLayoutGrid, IconInfoCircle, IconStar } from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Place, PlacesData } from '../types';
 import { PlaceCard } from './PlaceCard';
-import { PlaceListItem } from './PlaceListItem';
 import { MapView } from './MapView';
-import type { PlacesData, Place } from '../types';
+import {
+  buildAdStyles,
+  categoryOptions,
+  hasCoords
+} from '../design/adStyles';
 
-const ITEMS_PER_PAGE = 20;
+const PER_PAGE = 30;
 
-// Sample data for development fallback
 const SAMPLE_DATA: PlacesData = {
   metadata: {
     generatedAt: new Date().toISOString(),
@@ -18,19 +19,16 @@ const SAMPLE_DATA: PlacesData = {
     parserVersion: '1.0.0',
     enrichmentVersion: '2.0.0',
     summary: 'Sample places data for development',
-    categories: ['Restaurants', 'Activities'],
-    enrichmentStats: {
-      totalPlaces: 3,
-      enrichedPlaces: 2,
-      skippedPlaces: 1
-    }
+    categories: ['Restaurants', 'Activities', 'Shopping']
   },
   places: [
     {
       id: 'sample-restaurant-1',
       name: 'Sample Restaurant',
       type: 'dining',
-      description: 'A great local restaurant with amazing food',
+      description: 'A great local restaurant with amazing food and outdoor seating.',
+      tagline: 'A great local restaurant.',
+      quote: 'Great for families, outdoor seating available.',
       category: 'Restaurants',
       address: '123 Main St, Anytown, ME 04001',
       phone: '(555) 123-4567',
@@ -38,8 +36,7 @@ const SAMPLE_DATA: PlacesData = {
       mapsLink: 'https://maps.google.com/?q=123+Main+St,+Anytown,+ME+04001',
       rating: 4.5,
       priceRange: '$$',
-      hours: 'Mon-Sun 11am-9pm',
-      notes: 'Great for families, outdoor seating available',
+      hours: ['Monday 11a-9p', 'Tuesday 11a-9p', 'Wednesday 11a-9p', 'Thursday 11a-9p', 'Friday 11a-10p', 'Saturday 11a-10p', 'Sunday Closed'],
       tags: ['restaurant', 'local', 'family-friendly'],
       coordinates: { lat: 44.3106, lng: -69.7795 },
       origText: 'Sample Restaurant - A great local restaurant with amazing food',
@@ -55,7 +52,9 @@ const SAMPLE_DATA: PlacesData = {
       id: 'sample-activity-1',
       name: 'Sample Hiking Trail',
       type: 'activity',
-      description: 'Beautiful hiking trail with scenic views',
+      description: 'Beautiful hiking trail with scenic views. Moderate difficulty, bring water.',
+      tagline: 'Beautiful hiking trail with scenic views.',
+      quote: 'Moderate difficulty, bring water.',
       category: 'Activities',
       address: 'Trail Head, Anytown, ME 04001',
       website: null,
@@ -64,7 +63,6 @@ const SAMPLE_DATA: PlacesData = {
       priceRange: null,
       rating: null,
       hours: null,
-      notes: 'Moderate difficulty, bring water',
       tags: ['hiking', 'outdoor', 'scenic'],
       coordinates: { lat: 44.3206, lng: -69.7695 },
       origText: 'Sample Hiking Trail - Beautiful hiking trail with scenic views',
@@ -79,7 +77,8 @@ const SAMPLE_DATA: PlacesData = {
       id: 'sample-shop-1',
       name: 'Sample Gift Shop',
       type: 'shopping',
-      description: 'Local gift shop with unique items',
+      description: 'Local gift shop with unique handcrafted items.',
+      tagline: 'Local gift shop with unique items.',
       category: 'Shopping',
       address: '456 Oak St, Anytown, ME 04001',
       phone: '(555) 987-6543',
@@ -88,7 +87,6 @@ const SAMPLE_DATA: PlacesData = {
       priceRange: null,
       rating: null,
       hours: null,
-      notes: 'Unique handcrafted items',
       tags: ['gifts', 'local', 'souvenirs'],
       coordinates: { lat: 44.3006, lng: -69.7895 },
       origText: 'Sample Gift Shop - Local gift shop with unique items',
@@ -102,214 +100,139 @@ const SAMPLE_DATA: PlacesData = {
   ]
 };
 
+type ViewMode = 'map' | 'ads' | 'list';
+
+function matchesQuery(place: Place, query: string): boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const hay = [
+    place.name,
+    place.tagline,
+    place.quote,
+    place.description,
+    place.category,
+    (place.tags || []).join(' '),
+    place.address,
+    place.type
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return terms.every((term) => hay.includes(term));
+}
+
 export function PlacesList() {
   const [placesData, setPlacesData] = useState<PlacesData | null>(null);
-  const [filteredPlaces, setFilteredPlaces] = useState<Place[]>([]);
-  const [displayedPlaces, setDisplayedPlaces] = useState<Place[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [usingSample, setUsingSample] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
+  const [category, setCategory] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
-  const [activeTab, setActiveTab] = useState<string | null>('grid');
-  const [hasMore, setHasMore] = useState(true);
-  const [isUsingSampleData, setIsUsingSampleData] = useState(false);
-  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<ViewMode>('ads');
+  const [shown, setShown] = useState(PER_PAGE);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const loadPlaces = useCallback(async (initial: boolean) => {
+    if (initial) setLoading(true);
+    try {
+      const response = await fetch('/api/compound-places');
+      if (!response.ok) {
+        if (response.status === 404) {
+          throw new Error('PLACES_NOT_FOUND');
+        }
+        throw new Error('Failed to load places data');
+      }
+      const data = (await response.json()) as PlacesData;
+      setPlacesData(data);
+      setUsingSample(false);
+      setError(null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'An error occurred';
+      if (initial) {
+        setError(message);
+      }
+    } finally {
+      if (initial) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPlaces(true);
+  }, [loadPlaces]);
+
+  useEffect(() => {
+    const handleUpdated = () => {
+      loadPlaces(false);
+    };
+    window.addEventListener('sheddy:places-updated', handleUpdated);
+    return () => window.removeEventListener('sheddy:places-updated', handleUpdated);
+  }, [loadPlaces]);
 
   const useSampleData = () => {
     setPlacesData(SAMPLE_DATA);
-    setFilteredPlaces(SAMPLE_DATA.places);
-    setIsUsingSampleData(true);
+    setUsingSample(true);
     setError(null);
     setLoading(false);
   };
 
   useEffect(() => {
-    const loadPlaces = async () => {
-      try {
-        const response = await fetch('/api/compound-places');
-        
-        if (!response.ok) {
-          // Check if it's a 404 or other error
-          if (response.status === 404) {
-            throw new Error('PLACES_NOT_FOUND');
-          }
-          throw new Error('Failed to load places data');
-        }
-        
-        const data: PlacesData = await response.json();
-        setPlacesData(data);
-        setFilteredPlaces(data.places);
-        setLoading(false);
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : 'An error occurred';
-        
-        if (errorMessage === 'PLACES_NOT_FOUND') {
-          setError('PLACES_NOT_FOUND');
-        } else {
-          setError(errorMessage);
-        }
-        setLoading(false);
-      }
-    };
+    setShown(PER_PAGE);
+    setOpenId(null);
+  }, [searchTerm, category, starredOnly, view]);
 
-    loadPlaces();
-  }, []);
+  const allPlaces = useMemo(() => placesData?.places ?? [], [placesData]);
 
-  // Debounce search term with no intermediate state changes
-  useEffect(() => {
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
+  const adStyles = useMemo(() => buildAdStyles(allPlaces), [allPlaces]);
+  const categories = useMemo(() => categoryOptions(allPlaces), [allPlaces]);
 
-    searchTimeoutRef.current = setTimeout(() => {
-      setDebouncedSearchTerm(searchTerm);
-    }, 500);
-
-    return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current);
-      }
-    };
-  }, [searchTerm]);
-
-  // Optimized search filter function
-  const filterPlaces = useCallback((places: Place[], searchTerm: string) => {
-    if (!searchTerm) return places;
-    
-    const searchTerms = searchTerm.toLowerCase().split(' ').filter(term => term.length > 0);
-    
-    return places.filter(place => {
-      return searchTerms.every(term => {
-        return place.name.toLowerCase().includes(term) ||
-               place.description?.toLowerCase().includes(term) ||
-               place.tags.some(tag => tag.toLowerCase().includes(term)) ||
-               place.category.toLowerCase().includes(term) ||
-               place.type.toLowerCase().includes(term) ||
-               place.address?.toLowerCase().includes(term);
-      });
+  const filteredPlaces = useMemo(() => {
+    return allPlaces.filter((place) => {
+      if (starredOnly && !place.starred) return false;
+      if (category && place.category !== category) return false;
+      return matchesQuery(place, searchTerm);
     });
-  }, []);
-
-  useEffect(() => {
-    if (!placesData) return;
-
-    let filtered = filterPlaces(placesData.places, debouncedSearchTerm);
-    
-    // Apply starred filter if enabled
-    if (starredOnly) {
-      filtered = filtered.filter(place => place.starred === true);
-    }
-    
-    setFilteredPlaces(filtered);
-    setCurrentPage(1);
-  }, [placesData, debouncedSearchTerm, starredOnly, filterPlaces]);
-
-  // Update displayed places when filtered places or current page changes
-  useEffect(() => {
-    const totalItems = currentPage * ITEMS_PER_PAGE;
-    const newDisplayedPlaces = filteredPlaces.slice(0, totalItems);
-    setDisplayedPlaces(newDisplayedPlaces);
-    setHasMore(totalItems < filteredPlaces.length);
-  }, [filteredPlaces, currentPage]);
-
-  // Load more items
-  const loadMore = useCallback(() => {
-    if (loadingMore || !hasMore) return;
-    
-    setLoadingMore(true);
-    // Simulate network delay for better UX
-    setTimeout(() => {
-      setCurrentPage(prev => prev + 1);
-      setLoadingMore(false);
-    }, 500);
-  }, [loadingMore, hasMore]);
-
-  // Intersection Observer for infinite scroll
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loadingMore && activeTab === 'grid') {
-          loadMore();
-        }
-      },
-      { rootMargin: '100px' }
-    );
-
-    const currentSentinel = sentinelRef.current;
-    if (currentSentinel) {
-      observer.observe(currentSentinel);
-    }
-
-    return () => {
-      if (currentSentinel) {
-        observer.unobserve(currentSentinel);
-      }
-    };
-  }, [loadMore, hasMore, loadingMore, activeTab]);
+  }, [allPlaces, category, starredOnly, searchTerm]);
 
   if (loading) {
     return (
-      <Container size="xl" py="xl">
-        <LoadingOverlay visible={loading} />
-        <Title order={2}>Loading Places...</Title>
-      </Container>
+      <section className="places">
+        <p className="loading-note">Loading places…</p>
+      </section>
     );
   }
 
   if (error === 'PLACES_NOT_FOUND') {
     return (
-      <Container size="xl" py="xl">
-        <Alert icon={<IconInfoCircle size={16} />} title="No Places Data Found" color="blue" mb="md">
-          <Text mb="md">
-            The places data hasn't been generated yet. You have two options:
-          </Text>
-          
-          <Text fw={500} mb="sm">Option 1: Use sample data for development</Text>
-          <Button 
-            onClick={useSampleData}
-            variant="light"
-            mb="md"
-          >
+      <div className="state-box">
+        <h2>No Places Data Found</h2>
+        <p>The places data hasn&apos;t been generated yet.</p>
+        <div className="admin-actions">
+          <button type="button" className="btn-ink" onClick={useSampleData}>
             Load Sample Data
-          </Button>
-          
-          <Text fw={500} mb="sm">Option 2: Generate real data</Text>
-          <Text size="sm" mb="sm">
-            Run the parser to generate the places data from your Google Doc:
-          </Text>
-          <Code block mb="md">
-            cd app{'\n'}
-            npm run parse
-          </Code>
-          <Text size="sm" c="dimmed">
-            Make sure you have configured your environment variables (OPENAI_API_KEY, GOOGLE_DOC_ID, etc.) first.
-          </Text>
-        </Alert>
-      </Container>
+          </button>
+        </div>
+        <p>
+          Or generate real data from the Google Doc with <code>cd app &amp;&amp; npm run parse</code>.
+        </p>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <Container size="xl" py="xl">
-        <Alert icon={<IconAlertCircle size={16} />} title="Error" color="red" mb="md">
-          {error}
-        </Alert>
-        <Text size="sm" c="dimmed">
-          You can try loading sample data for development:
-        </Text>
-        <Button 
-          onClick={useSampleData}
-          variant="light"
-          mt="sm"
-        >
-          Load Sample Data
-        </Button>
-      </Container>
+      <div className="state-box">
+        <h2>Error</h2>
+        <p>{error}</p>
+        <div className="admin-actions">
+          <button type="button" className="btn-outline" onClick={() => loadPlaces(true)}>
+            Retry
+          </button>
+          <button type="button" className="btn-ink" onClick={useSampleData}>
+            Load Sample Data
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -317,148 +240,139 @@ export function PlacesList() {
     return null;
   }
 
+  const plotted = filteredPlaces.filter(hasCoords).length;
+  const missingPins = filteredPlaces.length - plotted;
+  const visibleSlice = filteredPlaces.slice(0, shown);
+  const remaining = filteredPlaces.length - shown;
+  const fitKey = `${searchTerm}|${category}|${starredOnly}`;
+
   return (
-    <Container size="xl" py="xl">
-      {isUsingSampleData && (
-        <Alert icon={<IconInfoCircle size={16} />} title="Using Sample Data" color="yellow" mb="md">
-          You're currently viewing sample data for development. To see real data, run the parser with your Google Doc.
-        </Alert>
+    <section className="places">
+      <header className="page-head">
+        <h1 className="page-head__title">Places</h1>
+      </header>
+
+      {usingSample && (
+        <div className="sample-banner">
+          <span>You&apos;re currently viewing sample data for development.</span>
+          <button type="button" className="btn-ghost" onClick={() => loadPlaces(true)}>
+            Try real data
+          </button>
+        </div>
       )}
-      
-      <Center mb="md">
-        <Flex
-          gap="md"
-          align="flex-start"
-          wrap="wrap"
-          maw={900}
-          w="100%"
-        >
-          <Box style={{ flex: '1 1 400px', minWidth: '300px' }}>
-            <Stack gap="xs">
-              <TextInput
-                placeholder="Search by name, type, description, category, address, or tags..."
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.currentTarget.value)}
-                leftSection={<IconSearch size={16} />}
-                styles={{
-                  input: {
-                    borderRadius: '9999px',
-                    borderColor: 'var(--mantine-color-blue-5)',
-                    color: 'var(--mantine-color-blue-7)',
-                    fontFamily: 'monospace',
-                    '&:focus': {
-                      borderColor: 'var(--mantine-color-blue-6)',
-                    }
-                  }
-                }}
-              />
-              <Text size="xs" ta="right" c="dimmed">
-                Showing {displayedPlaces.length} of {filteredPlaces.length} places
-              </Text>
-            </Stack>
-          </Box>
-          
-          <Switch
-            label="Just the hits!"
-            checked={starredOnly}
-            onChange={(event) => setStarredOnly(event.currentTarget.checked)}
-            color="yellow"
-            size="sm"
-            thumbIcon={
-              starredOnly ? (
-                <IconStar size={12} style={{ color: 'var(--mantine-color-yellow-6)' }} />
-              ) : null
-            }
-            styles={{
-              root: {
-                paddingTop: '0.5rem'
-              },
-              track: {
-                cursor: 'pointer',
-              },
-              label: {
-                cursor: 'pointer',
-                fontWeight: 500,
-                color: 'var(--mantine-color-blue-7)',
-                whiteSpace: 'nowrap'
-              }
-            }}
+
+      <div className="toolbar">
+        <div className="toolbar__search">
+          <label className="sr-only" htmlFor="places-search">
+            Search places
+          </label>
+          <input
+            id="places-search"
+            type="search"
+            placeholder="Search the directory…"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
           />
-        </Flex>
-      </Center>
-
-      <Tabs value={activeTab} onChange={setActiveTab} mb="xl" mt="none">
-        <Tabs.List>
-          <Tabs.Tab value="grid" leftSection={<IconLayoutGrid size={16} />}>
-            Grid
-          </Tabs.Tab>
-          <Tabs.Tab value="list" leftSection={<IconLayoutList size={16} />}>
-            List
-          </Tabs.Tab>
-          <Tabs.Tab value="map" leftSection={<IconMap size={16} />}>
-            Map
-          </Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel value="grid" mt="xl">
-          <SimpleGrid 
-            cols={{ base: 1, sm: 2, lg: 3 }} 
-            spacing="md"
+        </div>
+        <div className="toolbar__field">
+          <label className="sr-only" htmlFor="places-category">
+            Category
+          </label>
+          <select
+            id="places-category"
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
           >
-            {displayedPlaces.map((place) => (
-              <PlaceCard key={place.id} place={place} />
+            <option value="">All categories</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
             ))}
-          </SimpleGrid>
-          
-          {/* Sentinel element for infinite scroll */}
-          <div ref={sentinelRef} style={{ height: '20px', margin: '20px 0' }} />
-          
-          {/* Loading indicator */}
-          {loadingMore && (
-            <Center py="md">
-              <Group gap="sm">
-                <Loader size="sm" />
-                <Text size="sm" c="dimmed">Loading more places...</Text>
-              </Group>
-            </Center>
-          )}
-          
-          {/* End of results indicator */}
-          {!hasMore && filteredPlaces.length > 0 && (
-            <Center py="md">
-              <Text size="sm" c="dimmed">
-                You've reached the end! All {filteredPlaces.length} places shown.
-              </Text>
-            </Center>
-          )}
-        </Tabs.Panel>
+          </select>
+        </div>
+        <button
+          type="button"
+          className={`stamp-btn${starredOnly ? ' is-on' : ''}`}
+          onClick={() => setStarredOnly((value) => !value)}
+          aria-pressed={starredOnly}
+        >
+          Just the hits!
+        </button>
+        <div className="seg" role="group" aria-label="Layout">
+          {(['map', 'ads', 'list'] as ViewMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              data-view={mode}
+              className={view === mode ? 'is-active' : undefined}
+              aria-pressed={view === mode}
+              onClick={() => setView(mode)}
+            >
+              {mode.charAt(0).toUpperCase() + mode.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
 
-        <Tabs.Panel value="list" mt="xl">
-          <Accordion variant="default" multiple style={{ border: '1px solid var(--mantine-color-brand-6)' }}>
-            {filteredPlaces.map((place) => (
-              <PlaceListItem key={place.id} place={place} />
-            ))}
-          </Accordion>
-          
-          {/* End of results indicator for list view */}
-          {filteredPlaces.length > 0 && (
-            <Center py="md">
-              <Text size="sm" c="dimmed">
-                Showing all {filteredPlaces.length} places
-              </Text>
-            </Center>
-          )}
-        </Tabs.Panel>
+      <div className="count-line">
+        <span>
+          {view === 'map'
+            ? `Showing ${plotted} of ${filteredPlaces.length} places`
+            : `Showing ${Math.min(shown, filteredPlaces.length)} of ${filteredPlaces.length} places`}
+        </span>
+        {(starredOnly || (view === 'map' && missingPins > 0)) && (
+          <span className="count-line__flags">
+            {view === 'map' && missingPins > 0 && (
+              <span className="count-line__flag">{missingPins} without a pin</span>
+            )}
+            {starredOnly && <span className="count-line__flag">YES! only</span>}
+          </span>
+        )}
+      </div>
 
-        <Tabs.Panel value="map" mt="xl">
-          <MapView 
-            places={filteredPlaces} 
-            loading={loading} 
-            error={error}
-            isVisible={activeTab === 'map'}
-          />
-        </Tabs.Panel>
-      </Tabs>
-    </Container>
+      <div hidden={view !== 'map'}>
+        <MapView
+          places={filteredPlaces}
+          loading={loading}
+          error={error}
+          isVisible={view === 'map'}
+          fitKey={fitKey}
+        />
+      </div>
+
+      {view !== 'map' && (
+        <>
+          <div className={`ads-wall is-${view}`}>
+            {visibleSlice.length === 0 ? (
+              <p className="empty-note">
+                Nothing in the ledger matches that. Try a different word.
+              </p>
+            ) : (
+              visibleSlice.map((place) => (
+                <PlaceCard
+                  key={place.id}
+                  place={place}
+                  adStyle={adStyles.get(place.id) || buildAdStyles([place]).get(place.id)!}
+                  isOpen={openId === place.id}
+                  onToggle={() => setOpenId((current) => (current === place.id ? null : place.id))}
+                />
+              ))
+            )}
+          </div>
+          {filteredPlaces.length > shown && (
+            <div className="wall-more">
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => setShown((value) => value + PER_PAGE)}
+              >
+                Show {Math.min(PER_PAGE, remaining)} more of {filteredPlaces.length}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
-} 
+}

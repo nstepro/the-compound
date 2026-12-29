@@ -8,6 +8,7 @@ const { webEnrichmentService } = require('./web-enrichment-service');
 const { validateOutput } = require('./schema');
 const { googleCloudStorageService } = require('./google-cloud-storage');
 const { houseMechanicsService } = require('./house-mechanics-service');
+const { withStorageLock } = require('./storage-lock');
 
 class Parser {
   constructor() {
@@ -66,9 +67,14 @@ class Parser {
     }
   }
 
-  async parseDocument(docId = null, streamCallback = null) {
+  async parseDocument(docId = null, streamCallback = null, options = {}) {
+    return withStorageLock(() => this._parseDocument(docId, streamCallback, options));
+  }
+
+  async _parseDocument(docId = null, streamCallback = null, options = {}) {
     try {
       const documentId = docId || config.google.docId;
+      const fullRefresh = options.fullRefresh === true || config.parsing.fullRefresh;
       
       const sendEvent = (type, message, data = null) => {
         if (streamCallback) {
@@ -77,9 +83,12 @@ class Parser {
       };
 
       logger.info(`Starting parsing process for document: ${documentId}`);
-      logger.info(`Configuration: fullRefresh=${config.parsing.fullRefresh}, skipEnrichmentIfExists=${config.parsing.skipEnrichmentIfExists}`);
+      logger.info(`Configuration: fullRefresh=${fullRefresh}, skipEnrichmentIfExists=${config.parsing.skipEnrichmentIfExists}`);
       
       sendEvent('info', `Starting parser for document: ${documentId}`);
+      if (fullRefresh) {
+        sendEvent('info', 'Full refresh requested — admin locks will be overwritten');
+      }
       
       // Step 1: Load existing places for enrichment optimization
       logger.info('Step 1: Loading existing places');
@@ -127,7 +136,7 @@ class Parser {
 
       // Step 3: Parse with OpenAI (Phase 1 of optimized flow)
       // LLM extracts ONLY what it can reliably determine from text:
-      // - Place names, descriptions, notes, tags
+      // - Place names, descriptions, taglines, quotes
       // - Categories from document headers
       // - Original text preservation
       logger.info('Step 3: Parsing document with OpenAI (extracting context from text)');
@@ -151,14 +160,14 @@ class Parser {
 
       // Step 5: Enrich with Google Places API data and generate tags (Phases 2-3 of optimized flow)
       // Phase 2: Google Places API provides accurate business data:
-      // - Address, phone, website, rating, review count, price level, hours, coordinates
+      // - Address, phone, website, rating, review count, price level, hours, coordinates, photos
       // Phase 3: Tag generation using original text + Google Places API types
       logger.info('Step 5: Enriching place data with Google Places API and generating comprehensive tags');
       sendEvent('step', 'Step 5: Enriching places with Google Places API');
       
       let enrichedPlaces;
       try {
-        enrichedPlaces = await webEnrichmentService.enrichPlaces(placesWithIds, existingPlaces);
+        enrichedPlaces = await webEnrichmentService.enrichPlaces(placesWithIds, existingPlaces, { fullRefresh });
         const enrichedCount = enrichedPlaces.filter(p => p.enrichmentStatus?.enriched).length;
         sendEvent('info', `Enriched ${enrichedCount} places with Google Places API data`);
       } catch (enrichError) {
@@ -397,4 +406,4 @@ class Parser {
 
 const parser = new Parser();
 
-module.exports = { parser }; 
+module.exports = { parser };

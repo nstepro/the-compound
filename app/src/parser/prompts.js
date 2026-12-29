@@ -20,9 +20,10 @@ const EXAMPLE_OUTPUT = `{
       "id": "blue-moon-cafe",
       "name": "Blue Moon Cafe",
       "type": "dining",
-      "description": "Amazing breakfast spot on the harbor",
+      "description": "Amazing breakfast spot on the harbor. Blueberry pancakes recommended; gets super busy on weekends; around $15-20 per person.",
+      "tagline": "Amazing breakfast spot on the harbor.",
+      "quote": "Try the blueberry pancakes. Gets super busy on weekends so get there early.",
       "url": "https://bluemooncafe.com",
-      "notes": "Try the blueberry pancakes. Gets super busy on weekends so get there early. Around $15-20 per person.",
       "origText": "⭐ **blue moon cafe** - https://bluemooncafe.com\\nAmazing breakfast spot on the harbor! Try the blueberry pancakes. Gets super busy on weekends so get there early. Around $15-20 per person.",
       "category": "Restaurants & Food",
       "starred": true,
@@ -32,9 +33,10 @@ const EXAMPLE_OUTPUT = `{
       "id": "tonys-pizza-express",
       "name": "Tony's Pizza Express",
       "type": "dining",
-      "description": "Quick pizza place",
+      "description": "Quick pizza place, cash only. The pepperoni is outstanding.",
+      "tagline": "Quick pizza place.",
+      "quote": "Cash only! The pepperoni is outstanding.",
       "url": null,
-      "notes": "Cash only! The pepperoni is outstanding.",
       "origText": "**tonys pizza express** - 321 Oak Avenue\\nQuick pizza place, cash only. The pepperoni is outstanding. (555) 456-7890",
       "category": "Restaurants & Food",
       "emoji": "🍕"
@@ -43,9 +45,10 @@ const EXAMPLE_OUTPUT = `{
       "id": "mcdonalds-playplace",
       "name": "McDonald's Playplace",
       "type": "activity",
-      "description": "Indoor playground for kids",
+      "description": "Indoor playground for kids. Great for rainy days; the kids have a blast and you can grab a quick bite.",
+      "tagline": "Indoor playground for kids.",
+      "quote": "Great for rainy days.",
       "url": null,
-      "notes": "Great for rainy days. The kids have a blast and you can grab a quick bite.",
       "origText": "We love going to mcdonalds playplace when it's raining. The kids have a blast and you can grab a quick bite.",
       "category": "Activities",
       "emoji": "🎠"
@@ -54,9 +57,10 @@ const EXAMPLE_OUTPUT = `{
       "id": "joes-bar",
       "name": "Joe's Bar",
       "type": "dining",
-      "description": "Sports bar for watching games",
+      "description": "Sports bar for watching games. The best spot for watching the game on Sunday afternoons.",
+      "tagline": "Sports bar for watching games.",
+      "quote": "The best spot for watching the game on Sunday afternoons.",
       "url": null,
-      "notes": "The best spot for watching the game on Sunday afternoons.",
       "origText": "joes bar is the best spot for watching the game on Sunday afternoons.",
       "category": "Activities",
       "emoji": "🍺"
@@ -82,7 +86,11 @@ Your task is to extract and intelligently format information from vacation compo
     5.3. If the place is an hotel, inn, campsite, etc., it should be categorized as "accommodation"
     5.4. If the place is a store, whether grocery, retail, or otherwise, it should be categorized as "shopping"
     5.5. If the place is something else, it should be categorized as "other"
-6. Extract descriptions, notes, and recommendations from the original text
+6. Extract editorial copy into THREE separate fields:
+    - description: search-only summary of the place and all useful context (recommendations, practical details, notes). This is used for search and is NOT shown as card copy. Fold any notes/tips into it.
+    - tagline: optional short public editorial card line in the writer's voice (one sentence or fragment). Omit or use null when the text does not support one.
+    - quote: optional internal/notebook aside (a tip, warning, or personal aside distinct from the tagline). Omit or use null when there is nothing distinct.
+    Do NOT output a "notes" field — notes are retired.
 7. Extract any URLs mentioned in the text
 8. **PRESERVE ORIGINAL TEXT**: Include the complete original text block for each place in the "origText" field
 9. **PRESERVE CATEGORIES**: Include the document section/header where each place was found in the "category" field (clean up the category name to be more readable)
@@ -136,9 +144,10 @@ Each place should have these fields:
 - id: unique identifier (string, required)
 - name: display name (string, required)
 - type: category (enum: dining, activity, accommodation, shopping, other, required)
-- description: brief description extracted from text (string, optional)
+- description: search-only summary/context from the text (string, optional)
+- tagline: optional public card line from the text (string, optional)
+- quote: optional internal/notebook aside from the text (string, optional)
 - url: website URL if mentioned in text (string, optional)
-- notes: additional notes and recommendations from the text (string, optional)
 - origText: the complete original text block for this place from the document (string, required)
 - category: the document section/header where this place was found, cleaned up for readability (string, required)
 - starred: whether this place has a STANDALONE star marker (⭐ emoji or standalone * asterisk, NOT markdown formatting) in the document (boolean, optional)
@@ -161,7 +170,7 @@ ${EXAMPLE_OUTPUT}
 - **REMOVE STARS FROM NAMES**: If a place name has ⭐ emoji or standalone * markers (NOT markdown formatting), remove them from the "name" field but set "starred": true
 - Focus on extracting context, descriptions, and recommendations from the text
 - Be thorough but don't invent information that isn't explicitly in the source
-- Maintain the original tone and recommendations in notes
+- Maintain the original tone and recommendations across description/tagline/quote (never output notes)
 - **ALWAYS** include the origText field with the complete original text block for each place (preserve the original formatting)
 - **ALWAYS** include the category field with the cleaned-up section header
 - **ALWAYS** include an emoji field for every place with an appropriate representative emoji
@@ -222,7 +231,7 @@ const generateCategoryCleanupPrompt = (category) => {
   return CATEGORY_CLEANUP_PROMPT.replace('{category}', category);
 };
 
-const generateAddPlacePrompt = (userText, notes, sectionTitles, locationContext) => {
+const generateAddPlacePrompt = (userText, quote, sectionTitles, locationContext) => {
   const sectionsList = sectionTitles.length > 0
     ? sectionTitles.map((s) => `- ${s}`).join('\n')
     : '- Restaurants & Food\n- Activities';
@@ -231,7 +240,7 @@ const generateAddPlacePrompt = (userText, notes, sectionTitles, locationContext)
 
 The admin typed this free-text request:
 "${userText}"
-${notes ? `\nAdditional notes from admin: "${notes}"` : ''}
+${quote ? `\nAdditional quote/detail from admin: "${quote}"` : ''}
 
 Available document sections (pick the best match for "category"):
 ${sectionsList}
@@ -241,8 +250,9 @@ Return JSON for ONE place only:
   "place": {
     "name": "Properly formatted business name",
     "type": "dining|restaurant|activity|accommodation|shopping|other",
-    "description": "Brief description or null",
-    "notes": "Extra notes from admin input or null",
+    "description": "Search-only summary/context or null",
+    "tagline": "Short public card line or null",
+    "quote": "Internal notebook aside from admin input or null",
     "category": "Exact section title from the list above",
     "origText": "Line as it should appear in the Google Doc, e.g. **Name** — description. optional url",
     "emoji": "single emoji",
@@ -258,6 +268,7 @@ Rules:
 - "origText" should match doc style: **Name** — description. Include URL if mentioned.
 - Set needsClarification true only if the input is too vague to identify any business (no name at all).
 - Do NOT include address, phone, hours, rating, coordinates, or maps links.
+- Do NOT output a "notes" field; put admin input in "quote" and useful context in "description".
 
 Return only valid JSON.`;
 };

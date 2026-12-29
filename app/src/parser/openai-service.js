@@ -240,7 +240,7 @@ ${parsedData.places.map((p, i) => `${i + 1}. ${p.name} (${p.type}) - Category: $
     return JSON.parse(text);
   }
 
-  async parseFreeTextPlace(userText, notes, sectionTitles) {
+  async parseFreeTextPlace(userText, quote, sectionTitles) {
     try {
       if (!this.model) {
         this.initialize();
@@ -248,7 +248,7 @@ ${parsedData.places.map((p, i) => `${i + 1}. ${p.name} (${p.type}) - Category: $
 
       const prompt = generateAddPlacePrompt(
         userText,
-        notes,
+        quote,
         sectionTitles,
         config.location.region
       );
