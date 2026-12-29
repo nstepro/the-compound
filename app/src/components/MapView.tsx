@@ -190,7 +190,7 @@ export function MapView({ places, loading, error, isVisible, fitKey }: MapViewPr
 
     const map = L.map(container, {
       zoomControl: false,
-      scrollWheelZoom: false,
+      scrollWheelZoom: true,
       minZoom: 7,
       maxZoom: 16
     });
@@ -378,7 +378,7 @@ export function MapView({ places, loading, error, isVisible, fitKey }: MapViewPr
         </div>
       </div>
       <p className="map-hint">
-        Click a pin for the notice · drag to pan · use the controls to zoom
+        Click a pin for the notice · drag to pan · scroll or use the controls to zoom
       </p>
     </div>
   );
