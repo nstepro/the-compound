@@ -45,7 +45,7 @@ async function main() {
   }
 }
 
-async function runParse(docId = null) {
+async function runParse(docId = null, options = {}) {
   try {
     const documentId = docId || config.google.docId;
     
@@ -55,7 +55,7 @@ async function runParse(docId = null) {
 
     logger.info(`Parsing document: ${documentId}`);
     
-    const result = await parser.parseDocument(documentId);
+    const result = await parser.parseDocument(documentId, null, options);
     
     console.log('\n🎉 Parsing completed successfully!');
     console.log(`📍 Total places: ${result.places.length}`);
@@ -83,7 +83,7 @@ async function runParse(docId = null) {
   }
 }
 
-async function runParseWithStreaming(docId = null, streamCallback = null) {
+async function runParseWithStreaming(docId = null, streamCallback = null, options = {}) {
   try {
     const documentId = docId || config.google.docId;
     
@@ -93,7 +93,7 @@ async function runParseWithStreaming(docId = null, streamCallback = null) {
 
     logger.info(`Parsing document with streaming: ${documentId}`);
     
-    const result = await parser.parseDocument(documentId, streamCallback);
+    const result = await parser.parseDocument(documentId, streamCallback, options);
     
     // Calculate type breakdown for result
     const typeBreakdown = result.places.reduce((acc, place) => {

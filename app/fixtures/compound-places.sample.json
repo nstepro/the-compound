@@ -3,7 +3,9 @@
     "generatedAt": "2020-01-01T00:00:00.000Z",
     "totalPlaces": 2,
     "sourceDocId": "sample-fixture",
+    "sourceDocTitle": "Sample Compound Guide",
     "parserVersion": "sample-1.0.0",
+    "enrichmentVersion": "2.0.0",
     "categories": ["Restaurants", "Activities"]
   },
   "places": [
@@ -11,19 +13,29 @@
       "id": "sample-restaurant-1",
       "name": "Harbor Grill",
       "type": "restaurant",
-      "description": "Sample seafood restaurant for local development.",
+      "description": "Sample seafood restaurant for local development. Harbor views.",
+      "tagline": "Seafood with a harbor view.",
+      "quote": "Ask for the window table.",
       "category": "Restaurants",
       "origText": "Harbor Grill — sample",
-      "tags": ["seafood", "sample"]
+      "tags": ["seafood", "sample"],
+      "rawHours": ["Monday: 11:00 AM – 9:00 PM", "Tuesday: 11:00 AM – 9:00 PM"],
+      "photo": null,
+      "photoAlt": null,
+      "lockedFields": []
     },
     {
       "id": "sample-activity-1",
       "name": "Kayak Rentals",
       "type": "activity",
-      "description": "Sample activity for local development.",
+      "description": "Sample activity for local development. Rentals by the dock.",
+      "tagline": "Paddle the harbor.",
+      "quote": null,
       "category": "Activities",
       "origText": "Kayak Rentals — sample",
-      "tags": ["outdoors", "sample"]
+      "tags": ["outdoors", "sample"],
+      "photo": null,
+      "photoAlt": null
     }
   ]
 }

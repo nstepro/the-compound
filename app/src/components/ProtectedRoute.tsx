@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Container, Paper, Title, TextInput, Button, Alert, Stack, Text, Group } from '@mantine/core';
-import { IconLock, IconAlertCircle, IconLogout } from '@tabler/icons-react';
 import { useAuth } from '../contexts/AuthContext';
 
 interface ProtectedRouteProps {
@@ -18,119 +16,103 @@ export function ProtectedRoute({ children, requiredRole, title, subtitle }: Prot
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (isLoading) {
-    return (
-      <Container size="sm" mt="xl">
-        <Text ta="center">Loading...</Text>
-      </Container>
-    );
+    return <p className="loading-note">Loading…</p>;
   }
 
-  // Check if user has access
   if (hasAccess(requiredRole)) {
     return (
-      <Container size="lg" py="md">
-        <Group justify="flex-end" mb="md">
-          <Group gap="sm">
-            <Text size="sm" c="dimmed">
-              Logged in as {user?.role === 'admin' ? 'Admin' : 'Guest'}
-            </Text>
-            <Button
-              leftSection={<IconLogout size={16} />}
-              variant="subtle"
-              size="sm"
-              onClick={logout}
-            >
-              Logout
-            </Button>
-          </Group>
-        </Group>
+      <>
+        <div className="admin-row" style={{ justifyContent: 'flex-end', marginBottom: 12 }}>
+          <span
+            style={{
+              fontFamily: 'var(--font-grot)',
+              fontSize: '0.62rem',
+              letterSpacing: '0.12em',
+              textTransform: 'uppercase',
+              color: 'var(--ink-soft)'
+            }}
+          >
+            Logged in as {user?.role === 'admin' ? 'Admin' : 'Guest'}
+          </span>
+          <button type="button" className="btn-ghost" onClick={logout}>
+            Logout
+          </button>
+        </div>
         {children}
-      </Container>
+      </>
     );
   }
 
-  // User needs to login or doesn't have sufficient permissions
-  const isWrongRole = user && !hasAccess(requiredRole);
+  const isWrongRole = Boolean(user && !hasAccess(requiredRole));
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (!password.trim()) return;
 
     setIsSubmitting(true);
     setError(null);
 
     const result = await login(password);
-    
     if (!result.success) {
       setError(result.message || 'Login failed');
     }
-    // If login succeeds, component will re-render and show content
-    
+
     setIsSubmitting(false);
     setPassword('');
   };
 
-  const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPassword(e.target.value);
-    if (error) setError(null);
-  };
-
   return (
-    <Container size="sm" mt="xl">
-      {isWrongRole && (
-        <Alert color="orange" mb="md">
-          <Group justify="space-between">
-            <Text size="sm">
+    <section className="gate">
+      <div className="gate__box frame--double-heavy">
+        <img className="drawing drawing--duck gate__duck" src="/drawings/oAFOu01.svg" alt="" />
+        <div className="gate__lock" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <rect x="4" y="11" width="16" height="10" rx="1" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
+        </div>
+        <div className="gate__kicker">Members Only</div>
+        <h1 className="gate__title">{title}</h1>
+        {subtitle && <p className="gate__blurb">{subtitle}</p>}
+
+        {isWrongRole && (
+          <div className="gate__wrong-role">
+            <span>
               You are logged in as <strong>{user?.role}</strong>, but {requiredRole} access is required.
-            </Text>
-            <Button size="xs" variant="outline" onClick={logout}>
+            </span>
+            <button type="button" className="btn-ghost" onClick={logout}>
               Logout
-            </Button>
-          </Group>
-        </Alert>
-      )}
-      
-      <Paper withBorder shadow="md" p="xl" radius="md">
-        <Stack gap="md">
-          <Title order={2} ta="center">
-            {title}
-          </Title>
-          
-          {subtitle && (
-            <Text size="sm" c="dimmed" ta="center">
-              {subtitle}
-            </Text>
-          )}
-          
-          {error && (
-            <Alert icon={<IconAlertCircle size={16} />} color="red">
-              {error}
-            </Alert>
-          )}
-          
-          <form onSubmit={handleSubmit}>
-            <Stack gap="md">
-              <TextInput
-                type="password"
-                label="Password"
-                placeholder="Enter password"
-                value={password}
-                onChange={handlePasswordChange}
-                leftSection={<IconLock size={16} />}
-                required
-              />
-              <Button
-                type="submit"
-                loading={isSubmitting}
-                disabled={!password.trim()}
-                fullWidth
-              >
-                {isWrongRole ? 'Login with Different Credentials' : 'Access Content'}
-              </Button>
-            </Stack>
-          </form>
-        </Stack>
-      </Paper>
-    </Container>
+            </button>
+          </div>
+        )}
+
+        {error && <p className="gate__error">{error}</p>}
+
+        <form className="gate__form" onSubmit={handleSubmit}>
+          <label className="sr-only" htmlFor="gate-password">
+            Password
+          </label>
+          <input
+            id="gate-password"
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              if (error) setError(null);
+            }}
+            autoComplete="off"
+            required
+          />
+          <button type="submit" className="btn-ink" disabled={!password.trim() || isSubmitting}>
+            {isSubmitting
+              ? 'Checking…'
+              : isWrongRole
+                ? 'Login with Different Credentials'
+                : 'Access Content'}
+          </button>
+        </form>
+      </div>
+    </section>
   );
-} 
+}

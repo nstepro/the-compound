@@ -1,23 +1,24 @@
 # Teddy Sheddy App
 
-A React application for visitors of the Teddy Sheddy compound. Built with Vite, React, TypeScript, and Mantine UI, with integrated parsers using OpenAI and Langchain.
+A React application for visitors of the Teddy Sheddy compound. Built with Vite, React, TypeScript, and a custom newsprint/ad-page design system, with integrated parsers using OpenAI and Langchain.
 
 ## Features
 
-- 🏠 **Home Page**: Welcome page with navigation to different sections
-- 🏷️ **Place Cards**: Rich cards displaying place information including name, type, description, contact info, and links
-- 🔍 **Search & Filter**: Search places by name, description, tags, or category with advanced filtering
-- 🗺️ **Map View**: Interactive map showing place locations using Mapbox
+- 🏠 **Home Page**: Masthead, tide strip, and section tiles in the newspaper/ad-page style
+- 🏷️ **Ad Cards**: Place cards with period ad layouts, frames, type voices, halftone photos, and drawing fallbacks
+- 🔍 **Search & Filter**: Search places by name, tagline, quote, description, tags, category, address, or type
+- 🗺️ **Map View**: Interactive Leaflet map with Esri Street tiles, category pins, and notice popups
+- 📋 **Ads / List Views**: Mosaic ads wall and compact list with "Show N more" pagination (30 at a time)
+- 🌊 **Tides**: Paper-style NOAA/USNO tide chart with month navigation, extremes, and moon phases
 - 🔐 **Authentication**: Password-protected access with admin and guest roles
-- 📱 **Responsive Design**: Works seamlessly on desktop and mobile
-- 🎨 **Modern UI**: Beautiful interface with Mantine components
-- 📍 **Getting Here**: Information about visiting the compound
+- 📱 **Responsive Design**: Works on desktop and mobile
+- 🎨 **Admin Drawer**: Sitewide right-side admin panel for parser runs, tide sync, place editing, photo uploads, and quick-add
 
 ## Protected Content
 
 - **Shady**: Guest-level protected content (requires guest password)
-- **Lofty**: Guest-level protected content (requires guest password)  
-- **Admin Dashboard**: Admin-only section for managing data and settings
+- **Lofty**: Guest-level protected content (requires guest password)
+- **Admin Drawer**: Admin-only panel opened from the footer `Admin` link, the bottom-right `Edit` button, or `/admin`
 
 ## Getting Started
 
@@ -47,7 +48,7 @@ A React application for visitors of the Teddy Sheddy compound. Built with Vite, 
 
 The app uses JWT-based authentication with two role levels:
 - **Guest**: Access to Shady and Lofty content
-- **Admin**: Full access including admin dashboard
+- **Admin**: Full access including the admin drawer and place editor
 
 Authentication is handled via the `AuthContext` and `ProtectedRoute` components.
 
@@ -56,42 +57,50 @@ Authentication is handled via the `AuthContext` and `ProtectedRoute` components.
 ```
 src/
 ├── components/
-│   ├── AdminDashboard.tsx     # Admin interface for data management
+│   ├── AdminDrawer.tsx        # Sitewide admin drawer (parser, tides, place editor)
 │   ├── Footer.tsx             # App footer
 │   ├── GettingHere.tsx        # Visitor information
 │   ├── Home.tsx               # Landing page
 │   ├── Lofty.tsx              # Protected Lofty content
-│   ├── MapView.tsx            # Interactive map component
+│   ├── MapView.tsx            # Leaflet map component
 │   ├── Navigation.tsx         # Main navigation
-│   ├── PlaceCard.tsx          # Individual place card
-│   ├── PlaceListItem.tsx      # Place list item component
-│   ├── PlacesList.tsx         # Main places browser with search/filters
-│   ├── ProtectedRoute.tsx     # Authentication wrapper
+│   ├── PlaceCard.tsx          # Ad card component
+│   ├── PlacesList.tsx         # Places browser with Ads/List/Map views
+│   ├── ProtectedRoute.tsx     # Authentication wrapper + gate
 │   ├── Shady.tsx              # Protected Shady content
+│   ├── TideChart.tsx          # Tide sheet
 │   ├── useHouseMechanics.ts   # Custom hook for house mechanics data
+│   ├── useTides.ts            # Custom hook for tide data
 │   └── index.ts               # Component exports
 ├── contexts/
 │   └── AuthContext.tsx        # Authentication context
-├── parser/                    # Data parsing and enrichment
+├── design/
+│   └── adStyles.ts            # Deterministic ad styling + shared helpers
+├── styles/
+│   └── design.css             # Ported design-lab stylesheet
+├── parser/                    # Data parsing, enrichment, photo halftone, place edits
 │   ├── config.js              # Parser configuration
 │   ├── index.js               # Main parser entry point
+│   ├── place-edit-service.js  # Admin place edit/photo persistence
+│   ├── photo-service.js       # Google Places Photo Media + halftone storage
 │   └── ...                    # Other parser modules
+├── tides/                     # Tide sync/transform (isolated from parser config)
 ├── types.ts                   # TypeScript type definitions
-├── theme.ts                   # Mantine theme configuration
 ├── App.tsx                    # Main app component with routing
 └── main.tsx                   # App entry point
 ```
 
 ## Data Sources
 
-- **Places Data**: Generated from Google Docs via the integrated parser
+- **Places Data**: Generated from Google Docs via the integrated parser; editable via the admin drawer
+- **Photos**: Real Google Places photos processed into halftone prints (`photos/print/{placeId}.png`) or admin uploads
 - **House Mechanics**: Markdown files for Lofty and Shady content
 - **Authentication**: Server-side with JWT tokens
 
 ## Available Scripts
 
 - `npm run dev` - Start development server
-- `npm run build` - Build for production  
+- `npm run build` - Build for production
 - `npm start` - Start production server
 - `npm run preview` - Preview production build
 - `npm run lint` - Run ESLint
@@ -102,10 +111,11 @@ src/
 ## Technology Stack
 
 - **Frontend**: React 19, TypeScript, Vite
-- **UI**: Mantine UI, Tabler Icons
+- **UI**: Custom newsprint design system (port of `design-lab/styles.css`)
 - **Routing**: React Router DOM
 - **Authentication**: JWT tokens, bcrypt
-- **Maps**: Mapbox GL, React Map GL
+- **Maps**: Leaflet + Esri Street tiles
+- **Images**: sharp (halftone processing)
 - **Backend**: Express.js server
 - **Data**: OpenAI API, Langchain, Google Docs API
 - **Storage**: Google Cloud Storage integration

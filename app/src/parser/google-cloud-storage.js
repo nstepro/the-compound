@@ -170,6 +170,68 @@ class GoogleCloudStorageService {
     }
   }
 
+  async uploadBuffer(buffer, filename, contentType = 'application/octet-stream') {
+    await this.initialize();
+
+    const file = this.bucket.file(filename);
+    await file.save(buffer, {
+      resumable: false,
+      metadata: {
+        contentType,
+        metadata: {
+          uploadedAt: new Date().toISOString(),
+          source: 'compound-parser-photo'
+        }
+      }
+    });
+
+    logger.info(`Buffer uploaded successfully to GCS: ${filename}`);
+    return {
+      success: true,
+      fileName: filename,
+      url: `gs://${config.googleCloudStorage.bucketName}/${filename}`
+    };
+  }
+
+  async downloadBuffer(filename) {
+    await this.initialize();
+
+    try {
+      const file = this.bucket.file(filename);
+      const [exists] = await file.exists();
+      if (!exists) {
+        return null;
+      }
+      const [contents] = await file.download();
+      const [metadata] = await file.getMetadata();
+      return {
+        buffer: contents,
+        contentType: metadata.contentType || 'application/octet-stream',
+        etag: metadata.etag || metadata.md5Hash || null
+      };
+    } catch (error) {
+      if (error.code === 404) {
+        return null;
+      }
+      logger.error(`Failed to download buffer ${filename} from GCS:`, error);
+      throw new Error(`Failed to download ${filename} from Google Cloud Storage: ${error.message}`);
+    }
+  }
+
+  async deleteFile(filename) {
+    await this.initialize();
+    try {
+      await this.bucket.file(filename).delete({ ignoreNotFound: true });
+      return true;
+    } catch (error) {
+      if (error.code === 404) {
+        return false;
+      }
+      logger.error(`Failed to delete ${filename} from GCS:`, error);
+      throw new Error(`Failed to delete ${filename} from Google Cloud Storage: ${error.message}`);
+    }
+  }
+
   async downloadFile(filename = null) {
     await this.initialize();
 

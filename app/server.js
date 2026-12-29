@@ -4,6 +4,7 @@ const fs = require('fs');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
+const multer = require('multer');
 require('dotenv').config();
 
 const DEFAULT_JWT_SECRET = 'your-super-secret-jwt-key-change-this-in-production';
@@ -86,6 +87,32 @@ const addPlaceLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req.ip + ':' + (req.get('User-Agent') || ''),
+});
+
+const ADMIN_WRITE_RATE_LIMIT_WINDOW_MS = parseInt(process.env.ADMIN_WRITE_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000;
+const ADMIN_WRITE_RATE_LIMIT_MAX = parseInt(process.env.ADMIN_WRITE_RATE_LIMIT_MAX) || 120;
+const adminWriteLimiter = rateLimit({
+  windowMs: ADMIN_WRITE_RATE_LIMIT_WINDOW_MS,
+  max: ADMIN_WRITE_RATE_LIMIT_MAX,
+  message: {
+    success: false,
+    message: 'Too many admin edit requests from this IP, please try again later.',
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.ip + ':' + (req.get('User-Agent') || ''),
+});
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype && file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image uploads are allowed'));
+    }
+  },
 });
 
 // Authentication middleware
@@ -211,6 +238,8 @@ app.get('/api/auth/verify', authenticateToken, (req, res) => {
 const { runParse, runParseWithStreaming } = require('./src/parser/index');
 const { googleCloudStorageService } = require('./src/parser/google-cloud-storage');
 const { addPlaceService } = require('./src/parser/add-place-service');
+const { placeEditService } = require('./src/parser/place-edit-service');
+const { readStoredPhoto } = require('./src/parser/photo-service');
 
 // API endpoint to serve compound places data from Google Cloud Storage
 app.get('/api/compound-places', async (req, res) => {
@@ -250,6 +279,32 @@ app.get('/api/compound-places', async (req, res) => {
       message: 'Failed to fetch places data',
       error: error.message
     });
+  }
+});
+
+// API endpoint to serve processed halftone place photos (public, same visibility as compound-places)
+app.get('/api/place-photos/:placeId', async (req, res) => {
+  try {
+    const photo = await readStoredPhoto(req.params.placeId);
+    if (!photo) {
+      return res.status(404).json({ success: false, message: 'Photo not found' });
+    }
+
+    const etag = `"${photo.etag}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'public, no-cache');
+    if (req.headers['if-none-match'] === etag) {
+      return res.status(304).end();
+    }
+    res.setHeader('Content-Type', photo.contentType || 'image/png');
+    res.send(photo.buffer);
+  } catch (error) {
+    const status = error.statusCode || 500;
+    if (status === 400) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    console.error('Error reading place photo:', error);
+    res.status(500).json({ success: false, message: 'Failed to load place photo' });
   }
 });
 
@@ -359,6 +414,8 @@ app.post('/api/admin/parse-polling', authenticateAdmin, async (req, res) => {
     });
   }
 
+  const fullRefresh = req.body?.fullRefresh === true;
+
   // Reset status
   parserStatus = {
     isRunning: true,
@@ -366,12 +423,13 @@ app.post('/api/admin/parse-polling', authenticateAdmin, async (req, res) => {
     logs: [],
     result: null,
     error: null,
+    fullRefresh,
     startTime: new Date().toISOString(),
     lastUpdate: new Date().toISOString()
   };
 
   // Start parser in background
-  runParserAsync();
+  runParserAsync({ fullRefresh });
 
   res.json({
     success: true,
@@ -411,11 +469,87 @@ app.post('/api/admin/parse-stop', authenticateAdmin, (req, res) => {
   });
 });
 
+// Admin place list/read
+app.get('/api/admin/places', authenticateAdmin, async (req, res) => {
+  try {
+    const result = await placeEditService.listPlaces();
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Admin list places error:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to load places',
+    });
+  }
+});
+
+// Admin place edit (field updates + lock/unlock)
+app.patch('/api/admin/places/:id', authenticateAdmin, adminWriteLimiter, async (req, res) => {
+  try {
+    const result = await placeEditService.updatePlace(req.params.id, req.body || {});
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Admin update place error:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to update place',
+    });
+  }
+});
+
+// Admin photo upload/replace
+app.post(
+  '/api/admin/places/:id/photo',
+  authenticateAdmin,
+  adminWriteLimiter,
+  (req, res, next) => {
+    photoUpload.single('photo')(req, res, (err) => {
+      if (err) {
+        return res.status(400).json({ success: false, message: err.message || 'Photo upload failed' });
+      }
+      next();
+    });
+  },
+  async (req, res) => {
+    try {
+      if (!req.file?.buffer) {
+        return res.status(400).json({ success: false, message: 'Photo file is required' });
+      }
+      const result = await placeEditService.uploadPhoto(
+        req.params.id,
+        req.file.buffer,
+        req.body?.photoAlt
+      );
+      res.json({ success: true, ...result });
+    } catch (error) {
+      console.error('Admin photo upload error:', error);
+      res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message || 'Failed to upload photo',
+      });
+    }
+  }
+);
+
+// Admin photo remove
+app.delete('/api/admin/places/:id/photo', authenticateAdmin, adminWriteLimiter, async (req, res) => {
+  try {
+    const result = await placeEditService.removePhoto(req.params.id);
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('Admin photo remove error:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to remove photo',
+    });
+  }
+});
+
 // Quick-add place: preview resolution (no writes)
 app.post('/api/admin/places/preview', authenticateAdmin, addPlaceLimiter, async (req, res) => {
   try {
-    const { text, notes, selectedPlaceId } = req.body || {};
-    const result = await addPlaceService.preview({ text, notes, selectedPlaceId });
+    const { text, quote, selectedPlaceId } = req.body || {};
+    const result = await addPlaceService.preview({ text, quote, selectedPlaceId });
     res.json({ success: true, ...result });
   } catch (error) {
     console.error('Add place preview error:', error);
@@ -480,12 +614,15 @@ app.get('/api/admin/google-doc-url', authenticateAdmin, (req, res) => {
 });
 
 // Async parser function that updates status
-async function runParserAsync() {
+async function runParserAsync(options = {}) {
   try {
     addStatusEvent('info', 'Starting parser...');
+    if (options.fullRefresh) {
+      addStatusEvent('info', 'Full refresh enabled — admin locks will be overwritten');
+    }
 
     // Use the parser with status callback
-    const result = await runParseWithStreaming(null, addStatusEvent);
+    const result = await runParseWithStreaming(null, addStatusEvent, options);
 
     parserStatus.isRunning = false;
     parserStatus.result = result;
@@ -521,9 +658,10 @@ async function runParserAsync() {
 app.post('/api/admin/parse', authenticateAdmin, async (req, res) => {
   try {
     console.log('Running parser...');
+    const fullRefresh = req.body?.fullRefresh === true;
 
     // Use the parser directly instead of subprocess
-    const result = await runParser();
+    const result = await runParser({ fullRefresh });
     res.json(result);
   } catch (error) {
     console.error('Parser error:', error);
@@ -585,12 +723,12 @@ app.get('/api/admin/download-output', authenticateAdmin, async (req, res) => {
 });
 
 // Function to run the parser directly
-async function runParser() {
+async function runParser(options = {}) {
   try {
     console.log('Starting parser...');
 
     // Use the imported runParse function - it handles all the logic now
-    await runParse();
+    await runParse(null, options);
 
     console.log('Parser completed successfully');
 

@@ -2,6 +2,13 @@ const { ChatOpenAI } = require('@langchain/openai');
 const axios = require('axios');
 const { config } = require('./config');
 const { logger } = require('./logger');
+const {
+  getLockedFields,
+  isFieldLocked,
+  mergeParsedPlace,
+  mergeEnrichedPlace
+} = require('./place-merge');
+const { enrichPlacePhoto } = require('./photo-service');
 
 /**
  * Web Enrichment Service
@@ -82,7 +89,8 @@ class WebEnrichmentService {
               'places.types',
               'places.nationalPhoneNumber',
               'places.websiteUri',
-              'places.regularOpeningHours.weekdayDescriptions'
+              'places.regularOpeningHours.weekdayDescriptions',
+              'places.photos'
             ].join(',')
           },
           timeout: 10000
@@ -110,7 +118,8 @@ class WebEnrichmentService {
         opening_hours: place.regularOpeningHours?.weekdayDescriptions,
         phone: place.nationalPhoneNumber,
         website: place.websiteUri,
-        user_rating_count: place.userRatingCount
+        user_rating_count: place.userRatingCount,
+        photoNames: (place.photos || []).map((p) => p.name).filter(Boolean)
       }));
 
       logger.debug(`Found ${results.length} places for: ${query}`);
@@ -159,7 +168,8 @@ class WebEnrichmentService {
               'priceLevel',
               'location',
               'types',
-              'googleMapsUri'
+              'googleMapsUri',
+              'photos'
             ].join(',')
           },
           timeout: 10000
@@ -245,6 +255,10 @@ class WebEnrichmentService {
 
       if (place.googleMapsUri) {
         extractedData.mapsLink = place.googleMapsUri;
+      }
+
+      if (Array.isArray(place.photos) && place.photos.length > 0) {
+        extractedData.photoNames = place.photos.map((p) => p.name).filter(Boolean);
       }
 
       logger.debug(`Extracted place details:`, extractedData);
@@ -359,8 +373,13 @@ class WebEnrichmentService {
       }
 
       // Step 3: Get detailed place information
+      let photoNames = Array.isArray(bestMatch.photoNames) ? [...bestMatch.photoNames] : [];
       try {
         const detailedData = await this.getPlaceDetails(bestMatch.place_id);
+        if (Array.isArray(detailedData.photoNames) && detailedData.photoNames.length > 0) {
+          photoNames = detailedData.photoNames;
+        }
+        delete detailedData.photoNames;
         
         // Merge detailed data, preferring detailed information over basic search data
         extractedData = { ...extractedData, ...detailedData };
@@ -381,8 +400,8 @@ class WebEnrichmentService {
         logger.info(`Successfully enriched: ${placeName} with Google Places API`);
         
         // Preserve LLM-extracted context and add Google Places API business data
-        return {
-          ...place, // LLM-extracted: id, name, type, description, notes, tags, origText, category
+        let enriched = {
+          ...place, // LLM-extracted: id, name, type, description, tagline, quote, tags, origText, category
           ...extractedData, // Google Places API: address, phone, website, rating, hours, priceRange, coordinates, etc.
           enrichmentStatus: {
             enriched: true,
@@ -393,6 +412,16 @@ class WebEnrichmentService {
             confidence: searchResults.length > 0 ? 'high' : 'medium'
           }
         };
+
+        const lockedFields = getLockedFields(place);
+        if (place.id && !enriched.photo && !isFieldLocked('photo', lockedFields) && photoNames.length > 0) {
+          const photo = await enrichPlacePhoto(enriched, photoNames);
+          if (photo) {
+            enriched = { ...enriched, ...photo };
+          }
+        }
+
+        return mergeEnrichedPlace(place, enriched, { fullRefresh: false });
       }
 
       // Step 5: If no data was extracted, return original place
@@ -432,8 +461,9 @@ class WebEnrichmentService {
 
 **Place Information:**
 - Name: ${place.name}
-- Description: ${place.description || 'N/A'}
-- Notes: ${place.notes || 'N/A'}
+- Description (search-only context): ${place.description || 'N/A'}
+- Tagline: ${place.tagline || 'N/A'}
+- Quote: ${place.quote || 'N/A'}
 - Original text: ${place.origText || 'N/A'}
 - Google Places API types: ${place.googlePlacesTypes ? place.googlePlacesTypes.join(', ') : 'N/A'}
 
@@ -563,118 +593,128 @@ Return only the string or JSON array, nothing else.`;
     }
   }
 
-  async enrichPlaces(places, existingPlaces = []) {
+  async enrichPlaces(places, existingPlaces = [], options = {}) {
     try {
-      logger.info(`Starting web-based enrichment for ${places.length} places`);
-      
-      // Create a map of existing places for quick lookup
+      const fullRefresh = options.fullRefresh === true || config.parsing.fullRefresh;
+      logger.info(`Starting web-based enrichment for ${places.length} places${fullRefresh ? ' (full refresh)' : ''}`);
+
       const existingPlacesMap = new Map();
-      existingPlaces.forEach(place => {
-        if (place.id && place.enrichmentStatus?.enriched) {
+      existingPlaces.forEach((place) => {
+        if (place.id) {
           existingPlacesMap.set(place.id, place);
         }
       });
 
       const enrichedPlaces = [];
       let skippedCount = 0;
+      let photoCount = 0;
 
       for (const place of places) {
+        const existing = existingPlacesMap.get(place.id);
         try {
-          // Check if enrichment should be skipped
-          if (config.parsing.skipEnrichmentIfExists && !config.parsing.fullRefresh) {
-            const existingPlace = existingPlacesMap.get(place.id);
-            if (existingPlace && existingPlace.enrichmentStatus?.enriched) {
-              logger.debug(`Skipping enrichment for ${place.name} (already enriched)`);
-              skippedCount++;
-              
-              // Generate tags if not already present
-              if (!existingPlace.tags || existingPlace.tags.length === 0) {
-                const tags = await this.generateTags(existingPlace);
-                
-                // Summarize hours if available and not already summarized
-                let summarizedHours = existingPlace.hours;
-                if (existingPlace.rawHours && !existingPlace.hours) {
-                  summarizedHours = await this.summarizeHours(existingPlace.rawHours);
-                }
-                
-                enrichedPlaces.push({
-                  ...existingPlace,
-                  tags: tags,
-                  ...(summarizedHours && { hours: summarizedHours })
-                });
-              } else {
-                enrichedPlaces.push(existingPlace);
-              }
-              continue;
-            }
+          const hasExisting = Boolean(existing) && !fullRefresh;
+          let working;
+          let reusedEnrichment = false;
+
+          if (hasExisting) {
+            working = mergeParsedPlace(existing, place, { fullRefresh: false });
+            reusedEnrichment = Boolean(
+              existing.enrichmentStatus?.enriched && existing.enrichmentStatus?.place_id
+            );
+          } else {
+            working = mergeParsedPlace(existing, place, { fullRefresh: true });
           }
 
-          // Skip if place already has most information
-          if (place.address && place.phone && place.website && !config.parsing.fullRefresh) {
-            logger.debug(`Skipping enrichment for ${place.name} (already complete)`);
+          let finalPlace;
+
+          if (reusedEnrichment) {
             skippedCount++;
-            
-            // Generate tags if not already present
-            const tags = (!place.tags || place.tags.length === 0) ? await this.generateTags(place) : place.tags;
-            
-            // Summarize hours if available and not already summarized
-            let summarizedHours = place.hours;
-            if (place.rawHours && !place.hours) {
-              summarizedHours = await this.summarizeHours(place.rawHours);
-            }
-            
-            enrichedPlaces.push({
-              ...place,
-              tags: tags,
-              ...(summarizedHours && { hours: summarizedHours }),
-              enrichmentStatus: {
-                enriched: true,
-                enrichedAt: new Date().toISOString(),
-                enrichmentVersion: config.parsing.enrichmentVersion,
-                reason: 'Already had complete information'
+            logger.debug(`Reusing enrichment for ${working.name}`);
+            finalPlace = { ...working };
+            const lockedFields = getLockedFields(existing);
+
+            if (!finalPlace.tags || finalPlace.tags.length === 0) {
+              const tags = await this.generateTags(finalPlace);
+              if (!isFieldLocked('tags', lockedFields)) {
+                finalPlace.tags = tags;
               }
-            });
-            continue;
+            }
+
+            if (finalPlace.rawHours && !finalPlace.hours) {
+              const summarized = await this.summarizeHours(finalPlace.rawHours);
+              if (summarized && !isFieldLocked('hours', lockedFields)) {
+                finalPlace.hours = summarized;
+              }
+            }
+
+            // Add photos to already-enriched places that are missing one.
+            if (!finalPlace.photo && !isFieldLocked('photo', lockedFields)) {
+              try {
+                const details = await this.getPlaceDetails(existing.enrichmentStatus.place_id);
+                const photoNames = Array.isArray(details.photoNames) ? details.photoNames : [];
+                if (photoNames.length > 0) {
+                  const photo = await enrichPlacePhoto(finalPlace, photoNames);
+                  if (photo) {
+                    finalPlace = { ...finalPlace, ...photo };
+                    photoCount++;
+                  }
+                }
+                await new Promise(resolve => setTimeout(resolve, this.rateLimitDelay));
+              } catch (photoError) {
+                logger.warn(`Photo lookup failed for ${working.name}: ${photoError.message}`);
+              }
+            }
+
+            finalPlace = mergeEnrichedPlace(existing, finalPlace, { fullRefresh: false });
+          } else {
+            const enrichedPlace = await this.enrichPlace(working);
+            let tags = enrichedPlace.tags;
+            if (!tags || tags.length === 0) {
+              tags = await this.generateTags(enrichedPlace);
+            }
+            let summarizedHours = enrichedPlace.hours;
+            if (enrichedPlace.rawHours && !enrichedPlace.hours) {
+              summarizedHours = await this.summarizeHours(enrichedPlace.rawHours);
+            }
+            finalPlace = {
+              ...enrichedPlace,
+              tags: tags,
+              ...(summarizedHours && { hours: summarizedHours })
+            };
+            if (finalPlace.photo) {
+              photoCount++;
+            }
+            if (hasExisting) {
+              finalPlace = mergeEnrichedPlace(existing, finalPlace, { fullRefresh: false });
+            } else {
+              finalPlace = mergeEnrichedPlace(null, finalPlace, { fullRefresh: true });
+            }
+            await new Promise(resolve => setTimeout(resolve, this.rateLimitDelay));
           }
 
-          // Enrich the place with Google Places API data
-          const enrichedPlace = await this.enrichPlace(place);
-          
-          // Generate tags using both original text and Google Places API types
-          const tags = await this.generateTags(enrichedPlace);
-          
-          // Summarize hours if available
-          let summarizedHours = null;
-          if (enrichedPlace.rawHours) {
-            summarizedHours = await this.summarizeHours(enrichedPlace.rawHours);
-          }
-          
-          const finalPlace = {
-            ...enrichedPlace,
-            tags: tags,
-            ...(summarizedHours && { hours: summarizedHours })
-          };
-          
           enrichedPlaces.push(finalPlace);
-
-          // Rate limiting between places
-          await new Promise(resolve => setTimeout(resolve, this.rateLimitDelay));
-
         } catch (error) {
           logger.warn(`Failed to enrich ${place.name}:`, error);
-          
-          // Generate tags even if enrichment fails
-          const tags = await this.generateTags(place);
-          
-          // Summarize hours if available and not already summarized
-          let summarizedHours = place.hours;
-          if (place.rawHours && !place.hours) {
-            summarizedHours = await this.summarizeHours(place.rawHours);
+          const hasExisting = Boolean(existing) && !fullRefresh;
+          const base = hasExisting
+            ? mergeParsedPlace(existing, place, { fullRefresh: false })
+            : mergeParsedPlace(existing, place, { fullRefresh: true });
+          let tags = base.tags;
+          if (!tags || tags.length === 0) {
+            try {
+              tags = await this.generateTags(base);
+            } catch (tagError) {
+              logger.warn(`Fallback tag generation failed for ${place.name}: ${tagError.message}`);
+              tags = [base.type || 'place'].filter(Boolean);
+            }
           }
-          
-          enrichedPlaces.push({
-            ...place,
-            tags: tags,
+          let summarizedHours = base.hours;
+          if (base.rawHours && !base.hours) {
+            summarizedHours = await this.summarizeHours(base.rawHours);
+          }
+          const fallback = {
+            ...base,
+            tags,
             ...(summarizedHours && { hours: summarizedHours }),
             enrichmentStatus: {
               enriched: false,
@@ -682,11 +722,14 @@ Return only the string or JSON array, nothing else.`;
               enrichmentVersion: config.parsing.enrichmentVersion,
               reason: `Error: ${error.message}`
             }
-          });
+          };
+          enrichedPlaces.push(hasExisting ? mergeEnrichedPlace(existing, fallback, { fullRefresh: false }) : fallback);
         }
       }
 
-      logger.info(`Web enrichment completed for ${enrichedPlaces.length} places (${skippedCount} skipped)`);
+      logger.info(
+        `Web enrichment completed for ${enrichedPlaces.length} places (${skippedCount} reused, ${photoCount} photos)`
+      );
       return enrichedPlaces;
 
     } catch (error) {

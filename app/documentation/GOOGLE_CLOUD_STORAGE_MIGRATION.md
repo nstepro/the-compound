@@ -63,7 +63,6 @@ Update your `.env` file:
 
 ```bash
 # Existing variables...
-VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token
 GOOGLE_PLACES_API_KEY=your_places_api_key
 GOOGLE_DOC_ID=your_google_doc_id
 GOOGLE_APPLICATION_CREDENTIALS=./credentials.json

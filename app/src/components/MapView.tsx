@@ -1,261 +1,385 @@
-import { useEffect, useRef, useState, useMemo } from 'react';
-import { Container, LoadingOverlay, Alert, Modal, Popover } from '@mantine/core';
-import { IconAlertCircle } from '@tabler/icons-react';
-import Map, { Marker, type MapRef } from 'react-map-gl/mapbox';
-import 'mapbox-gl/dist/mapbox-gl.css';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import type { Place } from '../types';
-import { PlaceCard } from './PlaceCard';
+import {
+  MAP_LEGEND,
+  displayTags,
+  formatHoursLines,
+  formatHoursRest,
+  hasCoords,
+  pinGlyph,
+  pinGroup
+} from '../design/adStyles';
 
 interface MapViewProps {
   places: Place[];
   loading: boolean;
   error: string | null;
   isVisible: boolean;
+  fitKey?: string;
 }
 
-// Function to detect if device supports touch
-const isTouchDevice = () => {
-  return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-};
-
-// Function to get icon and color based on place type
-const getTypeConfig = (type: string): { icon: string; backgroundColor: string } => {
-  switch (type.toLowerCase()) {
-    case 'restaurant':
-      return { icon: '🍜', backgroundColor: '#FFD700' }; // Yellow
-    case 'dining':
-      return { icon: '🍜', backgroundColor: '#FFD700' }; // Yellow
-    case 'shopping':
-      return { icon: '🛍️', backgroundColor: '#9B59B6' }; // Purple
-    case 'activity':
-      return { icon: '🏖️', backgroundColor: '#3498DB' }; // Blue
-    case 'attraction':
-      return { icon: '🏖️', backgroundColor: '#3498DB' }; // Blue
-    case 'accommodation':
-      return { icon: '🏡', backgroundColor: '#E67E22' }; // Orange
-    default:
-      return { icon: '📍', backgroundColor: '#E74C3C' }; // Red
-  }
-};
-
-// Simple tooltip component using PlaceCard
-interface MarkerTooltipProps {
-  place: Place;
-  children: React.ReactNode;
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
 }
 
-function MarkerTooltip({ place, children }: MarkerTooltipProps) {
-  const [opened, setOpened] = useState(false);
-  const isTouch = isTouchDevice();
-
-  // Only show tooltip on hover for non-touch devices
-  const handleMouseEnter = () => {
-    if (!isTouch) {
-      setOpened(true);
-    }
-  };
-
-  const handleMouseLeave = () => {
-    if (!isTouch) {
-      setOpened(false);
-    }
-  };
+function MapPopup({ place }: { place: Place }) {
+  const hoursLines = formatHoursLines(place);
+  const website = place.website || place.url || null;
+  const tags = displayTags(place);
 
   return (
-    <Popover 
-      opened={opened} 
-      onClose={() => setOpened(false)}
-      position="top"
-      withArrow
-      shadow="md"
-      radius="md"
-      offset={10}
-      transitionProps={{ duration: 200 }}
-    >
-      <Popover.Target>
-        <div 
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-        >
-          {children}
+    <article className="map-card">
+      {place.photo && (
+        <div className="halftone map-card__photo">
+          <img src={place.photo} alt={place.photoAlt || ''} decoding="async" />
         </div>
-      </Popover.Target>
-      
-      <Popover.Dropdown>
-        <PlaceCard 
-          place={place} 
-          enableHover={false}
-          compact={true}
-          hideLinks={true}
-          hidePhoneHours={true}
-          maxDescriptionLength={120}
-        />
-      </Popover.Dropdown>
-    </Popover>
+      )}
+      {place.starred && (
+        <span className="ad__stamp" aria-label="Sheddy approved">
+          YES!
+        </span>
+      )}
+      <div className="ad__eyebrow">{place.category || place.type || ''}</div>
+      <h3 className="map-card__name">{place.name}</h3>
+
+      {hoursLines.length > 0 && (
+        <div className="map-card__hours">
+          <div className="map-card__hours-k">Hours</div>
+          <div className="map-card__hours-list">
+            {hoursLines.map((line, index) => (
+              <div className="map-card__hours-line" key={`${line.day}-${index}`}>
+                {line.day && <span className="map-card__day">{line.day}</span>}{' '}
+                {formatHoursRest(line.rest)}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {place.tagline && <p className="ad__desc">{place.tagline}</p>}
+
+      {(place.rating || place.priceRange) && (
+        <div className="ad__meta">
+          {place.rating && <span className="ad__rating">★ {place.rating}</span>}
+          {place.rating && place.priceRange && <span className="ad__dots" aria-hidden="true"></span>}
+          {place.priceRange && <span className="ad__price">{place.priceRange}</span>}
+        </div>
+      )}
+
+      {place.address && <div className="map-card__addr">{place.address}</div>}
+
+      {place.quote && (
+        <blockquote className="ad__quote">
+          <p className="ad__quote-text">{place.quote}</p>
+        </blockquote>
+      )}
+
+      {tags && <div className="ad__tags">{tags}</div>}
+
+      {(website || place.mapsLink) && (
+        <div className="ad__links">
+          {website && (
+            <a href={website} target="_blank" rel="noopener noreferrer">
+              Website ↗
+            </a>
+          )}
+          {place.mapsLink && (
+            <a href={place.mapsLink} target="_blank" rel="noopener noreferrer">
+              Maps ↗
+            </a>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
-export function MapView({ places, loading, error, isVisible }: MapViewProps) {
-  const mapRef = useRef<MapRef | null>(null);
-  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
-  const [modalOpened, setModalOpened] = useState(false);
-  const [initialBoundsSet, setInitialBoundsSet] = useState(false);
-  
-  // Filter places that have coordinates - memoized to prevent unnecessary re-renders
-  const placesWithCoordinates = useMemo(() => 
-    places.filter(place => place.coordinates), 
-    [places]
-  );
+function makePinIcon(place: Place): L.DivIcon {
+  const group = pinGroup(place);
+  const glyph = escapeHtml(pinGlyph(place));
+  const name = escapeHtml(place.name);
+  const id = escapeHtml(place.id);
+  const html =
+    `<button type="button" class="map-pin map-pin--${group}" data-id="${id}" aria-label="${name}">` +
+    `<span class="map-pin__glyph" aria-hidden="true">${glyph}</span>` +
+    `<span class="map-pin__label" aria-hidden="true">${name}</span>` +
+    `</button>`;
+  return L.divIcon({
+    className: 'map-pin-wrap',
+    html,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+    popupAnchor: [0, -16]
+  });
+}
 
-  useEffect(() => {
-    // Only set initial bounds once when places are first loaded
-    const map = mapRef.current?.getMap();
-    if (map && placesWithCoordinates.length > 0 && !initialBoundsSet) {
-      if (placesWithCoordinates.length === 1) {
-        // If there's only one place, center on it with a reasonable zoom
-        const place = placesWithCoordinates[0];
-        if (place.coordinates) {
-          map.flyTo({
-            center: [place.coordinates.lng, place.coordinates.lat],
-            zoom: 12,
-            duration: 1000
-          });
-        }
-      } else {
-        // Calculate bounds for multiple places
-        const coordinates = placesWithCoordinates
-          .map(place => place.coordinates)
-          .filter(coord => coord !== null);
-        
-        if (coordinates.length > 0) {
-          const lngs = coordinates.map(coord => coord!.lng);
-          const lats = coordinates.map(coord => coord!.lat);
-          
-          const bounds: [[number, number], [number, number]] = [
-            [Math.min(...lngs), Math.min(...lats)],
-            [Math.max(...lngs), Math.max(...lats)],
-          ];
-          
-          map.fitBounds(bounds, {
-            padding: 50,
-            duration: 1000
-          });
-        }
+export function MapView({ places, loading, error, isVisible, fitKey }: MapViewProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerRef = useRef<L.LayerGroup | null>(null);
+  const markersRef = useRef(new Map<string, L.Marker>());
+  const markerPlacesRef = useRef(new Map<string, Place>());
+  const popupRootsRef = useRef(new Map<string, Root>());
+  const placesRef = useRef<Place[]>(places);
+  const hasFittedRef = useRef(false);
+  const fitKeyRef = useRef<string | undefined>(fitKey);
+  const selectedIdRef = useRef<string | null>(null);
+
+  placesRef.current = places;
+
+  const plotted = useMemo(() => places.filter(hasCoords), [places]);
+
+  const updatePinSelection = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const selected = selectedIdRef.current;
+    container.querySelectorAll<HTMLElement>('.map-pin').forEach((pin) => {
+      pin.classList.toggle('is-selected', selected != null && pin.dataset.id === selected);
+    });
+  }, []);
+
+  const disposePopupRoot = useCallback((id: string) => {
+    const root = popupRootsRef.current.get(id);
+    if (!root) return;
+    popupRootsRef.current.delete(id);
+    queueMicrotask(() => {
+      try {
+        root.unmount();
+      } catch {
+        // Root already unmounted.
       }
-      setInitialBoundsSet(true);
-    }
-  }, [placesWithCoordinates, initialBoundsSet]);
+    });
+  }, []);
 
-  // Handle map resize when it becomes visible
+  const fitAll = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const points = placesRef.current
+      .filter(hasCoords)
+      .map((place) => [place.coordinates.lat, place.coordinates.lng] as [number, number]);
+    if (points.length === 0) return;
+    map.invalidateSize();
+    if (points.length === 1) {
+      map.setView(points[0], 12);
+    } else {
+      map.fitBounds(L.latLngBounds(points), { padding: [56, 56], maxZoom: 12 });
+    }
+  }, []);
+
+  // Initialize map once.
   useEffect(() => {
-    if (isVisible && mapRef.current) {
-      // Small delay to ensure the tab content is fully rendered
-      const timeoutId = setTimeout(() => {
-        mapRef.current?.getMap().resize();
-      }, 100);
-      
-      return () => clearTimeout(timeoutId);
+    const container = containerRef.current;
+    if (!container || mapRef.current) return;
+
+    const map = L.map(container, {
+      zoomControl: false,
+      scrollWheelZoom: false,
+      minZoom: 7,
+      maxZoom: 16
+    });
+    map.attributionControl.setPrefix(false);
+    L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      {
+        maxZoom: 19,
+        attribution:
+          'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
+      }
+    ).addTo(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    mapRef.current = map;
+    layerRef.current = L.layerGroup().addTo(map);
+
+    const popupRoots = popupRootsRef.current;
+    const markers = markersRef.current;
+    const markerPlaces = markerPlacesRef.current;
+
+    return () => {
+      popupRoots.forEach((root) => {
+        queueMicrotask(() => {
+          try {
+            root.unmount();
+          } catch {
+            // Root already unmounted.
+          }
+        });
+      });
+      popupRoots.clear();
+      markers.clear();
+      markerPlaces.clear();
+      layerRef.current = null;
+      mapRef.current = null;
+      hasFittedRef.current = false;
+      selectedIdRef.current = null;
+      try {
+        map.remove();
+      } catch {
+        // Already removed.
+      }
+    };
+  }, []);
+
+  // Sync markers with filtered places, stable by place id.
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+
+    const wanted = new Set<string>();
+    for (const place of places) {
+      if (!hasCoords(place)) continue;
+      wanted.add(place.id);
+
+      const existing = markersRef.current.get(place.id);
+      const existingPlace = markerPlacesRef.current.get(place.id);
+      if (existing && existingPlace === place) {
+        continue;
+      }
+      if (existing) {
+        layer.removeLayer(existing);
+        markersRef.current.delete(place.id);
+        markerPlacesRef.current.delete(place.id);
+        disposePopupRoot(place.id);
+      }
+
+      const marker = L.marker([place.coordinates.lat, place.coordinates.lng], {
+        icon: makePinIcon(place),
+        title: place.name,
+        riseOnHover: true,
+        keyboard: false
+      });
+
+      marker.bindPopup(
+        () => {
+          const el = document.createElement('div');
+          const root = createRoot(el);
+          popupRootsRef.current.set(place.id, root);
+          root.render(<MapPopup place={place} />);
+          return el;
+        },
+        {
+          className: 'map-popup',
+          maxWidth: 280,
+          minWidth: 280,
+          closeButton: true,
+          autoPanPadding: [28, 28]
+        }
+      );
+
+      marker.on('popupopen', () => {
+        selectedIdRef.current = place.id;
+        marker.setZIndexOffset(1000);
+        updatePinSelection();
+      });
+      marker.on('popupclose', () => {
+        marker.setZIndexOffset(0);
+        if (selectedIdRef.current === place.id) {
+          selectedIdRef.current = null;
+          updatePinSelection();
+        }
+        disposePopupRoot(place.id);
+      });
+      marker.on('add', () => {
+        const element = marker.getElement();
+        const button = element?.querySelector<HTMLButtonElement>('.map-pin');
+        if (!button) return;
+        button.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          event.stopPropagation();
+          marker.togglePopup();
+        });
+      });
+
+      layer.addLayer(marker);
+      markersRef.current.set(place.id, marker);
+      markerPlacesRef.current.set(place.id, place);
     }
-  }, [isVisible]);
 
-  const handleMarkerClick = (place: Place) => {
-    setSelectedPlace(place);
-    setModalOpened(true);
-  };
+    for (const [id, marker] of Array.from(markersRef.current.entries())) {
+      if (wanted.has(id)) continue;
+      if (selectedIdRef.current === id) {
+        map.closePopup();
+        selectedIdRef.current = null;
+      }
+      layer.removeLayer(marker);
+      markersRef.current.delete(id);
+      markerPlacesRef.current.delete(id);
+      disposePopupRoot(id);
+    }
 
-  const handleCloseModal = () => {
-    setModalOpened(false);
-    setSelectedPlace(null);
-  };
+    updatePinSelection();
+  }, [places, updatePinSelection, disposePopupRoot]);
 
-  if (loading) {
-    return (
-      <Container size="xl" py="xl">
-        <LoadingOverlay visible={loading} />
-        <div style={{ height: '70vh' }}>Loading map...</div>
-      </Container>
-    );
-  }
-
-  if (error) {
-    return (
-      <Container size="xl" py="xl">
-        <Alert icon={<IconAlertCircle size={16} />} title="Error" color="red">
-          {error}
-        </Alert>
-      </Container>
-    );
-  }
-
-  // Default to a Maine coordinates view
-  const defaultCenter = [-69.4455, 44.3106]; // Maine coordinates
-  const defaultZoom = 7;
+  // Invalidate size + fit when shown or filters change.
+  useEffect(() => {
+    if (!isVisible) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const frame = window.requestAnimationFrame(() => {
+      map.invalidateSize();
+      if (!hasFittedRef.current && plotted.length > 0) {
+        hasFittedRef.current = true;
+        fitAll();
+      } else if (fitKeyRef.current !== fitKey && plotted.length > 0) {
+        fitKeyRef.current = fitKey;
+        fitAll();
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isVisible, fitKey, plotted, fitAll]);
 
   return (
-    <>
-      <div style={{ height: '70vh', width: '100%' }}>
-        <Map
-          ref={mapRef}
-          mapboxAccessToken={import.meta.env.VITE_MAPBOX_ACCESS_TOKEN}
-          initialViewState={{
-            longitude: defaultCenter[0],
-            latitude: defaultCenter[1],
-            zoom: defaultZoom
-          }}
-          style={{ width: '100%', height: '100%' }}
-          mapStyle="mapbox://styles/mapbox/streets-v12"
-        >
-          {placesWithCoordinates.map((place) => (
-            place.coordinates && (
-              <Marker
-                key={place.id}
-                longitude={place.coordinates.lng}
-                latitude={place.coordinates.lat}
-                anchor="bottom"
-              >
-                <MarkerTooltip place={place}>
-                  <div 
-                    style={{
-                      background: getTypeConfig(place.type).backgroundColor,
-                      width: '35px',
-                      height: '35px',
-                      borderRadius: '50%',
-                      border: '2px solid white',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '18px',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
-                      transition: 'transform 0.2s ease, box-shadow 0.2s ease'
-                    }}
-                    onClick={() => handleMarkerClick(place)}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.transform = 'scale(1.1)';
-                      e.currentTarget.style.boxShadow = '0 4px 8px rgba(0,0,0,0.3)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.transform = 'scale(1)';
-                      e.currentTarget.style.boxShadow = '0 2px 4px rgba(0,0,0,0.2)';
-                    }}
-                  >
-                    {place.emoji || getTypeConfig(place.type).icon}
-                  </div>
-                </MarkerTooltip>
-              </Marker>
-            )
+    <div className="map-view">
+      <div className="map-frame frame--double-heavy">
+        <div
+          className="map-canvas"
+          ref={containerRef}
+          role="application"
+          aria-label="Map of places"
+        ></div>
+        <button type="button" className="map-fit-btn" onClick={fitAll}>
+          Fit all
+        </button>
+        {(loading || error || plotted.length === 0) && (
+          <p className="map-empty">
+            {loading
+              ? 'Loading map…'
+              : error
+                ? 'Could not load the map.'
+                : 'No places with a map pin match that. Try a different word.'}
+          </p>
+        )}
+        <div className="map-legend" aria-label="Pin key">
+          {MAP_LEGEND.map(([group, label]) => (
+            <span className="map-legend__item" key={group}>
+              <span className={`map-legend__dot map-pin--${group}`}></span>
+              {label}
+            </span>
           ))}
-        </Map>
+        </div>
       </div>
-
-      <Modal
-        opened={modalOpened}
-        onClose={handleCloseModal}
-        size="lg"
-        centered
-      >
-        {selectedPlace && <PlaceCard place={selectedPlace} enableHover={false} />}
-      </Modal>
-    </>
+      <p className="map-hint">
+        Click a pin for the notice · drag to pan · use the controls to zoom
+      </p>
+    </div>
   );
-} 
+}

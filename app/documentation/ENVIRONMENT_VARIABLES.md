@@ -4,9 +4,6 @@ This document explains all the environment variables needed to run the applicati
 
 ## Required Environment Variables
 
-### Frontend Configuration
-- `VITE_MAPBOX_ACCESS_TOKEN` - Mapbox access token for map functionality
-
 ### Google API Configuration
 - `GOOGLE_PLACES_API_KEY` - API key for Google Places API
 - `GOOGLE_DOC_ID` - ID of the Google Doc to parse
@@ -44,6 +41,8 @@ GOOGLE_APPLICATION_CREDENTIALS_BASE64=base64_encoded_json
 - `RATE_LIMIT_MAX_ATTEMPTS` - Maximum login attempts per window (default: 5)
 - `ADD_PLACE_RATE_LIMIT_WINDOW_MS` - Quick-add place rate limit window (default: 900000)
 - `ADD_PLACE_RATE_LIMIT_MAX` - Max quick-add preview/commit requests per window (default: 10)
+- `ADMIN_WRITE_RATE_LIMIT_WINDOW_MS` - Admin place-edit/photo write rate limit window (default: 900000)
+- `ADMIN_WRITE_RATE_LIMIT_MAX` - Max admin place writes per window (default: 120)
 
 **Generate password hashes:**
 ```bash
@@ -101,9 +100,6 @@ with no `.env` at all). See `src/tides/config.js`.
 # Copy from .env.example and fill in your actual values
 # DO NOT commit .env — it contains sensitive data
 
-# Frontend Configuration
-VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token_here
-
 # Google API Configuration
 GOOGLE_PLACES_API_KEY=your_places_api_key
 GOOGLE_DOC_ID=your_google_doc_id
@@ -134,7 +130,6 @@ For Heroku deployment, use config vars instead of files:
 ```bash
 # Set all required environment variables
 heroku config:set \
-  VITE_MAPBOX_ACCESS_TOKEN=your_mapbox_token \
   GOOGLE_PLACES_API_KEY=your_places_api_key \
   GOOGLE_DOC_ID=your_google_doc_id \
   GOOGLE_APPLICATION_CREDENTIALS_JSON='{"type":"service_account",...}' \
