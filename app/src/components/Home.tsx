@@ -79,7 +79,7 @@ export function Home() {
             <img className="drawing drawing--duck" src={DRAWING_SRC.duck} alt="" />
           </span>
           <span className="home-ad__kicker">Members only</span>
-          <span className="home-ad__name">Shady (#142)</span>
+          <span className="home-ad__name">#141</span>
           <span className="home-ad__sub">Luxury Resort Lodging</span>
         </Link>
         <Link className="home-ad home-ad--inverted" to="/lofty">
@@ -87,7 +87,7 @@ export function Home() {
             <img className="drawing drawing--seal" src={DRAWING_SRC.seal} alt="" />
           </span>
           <span className="home-ad__kicker">Members only</span>
-          <span className="home-ad__name">Lofty (#137)</span>
+          <span className="home-ad__name">#137</span>
           <span className="home-ad__sub">Luxury Resort Lodging</span>
         </Link>
       </nav>

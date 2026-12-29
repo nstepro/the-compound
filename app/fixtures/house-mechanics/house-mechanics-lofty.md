@@ -1,4 +1,4 @@
-# The Lofty Sheddy - House Mechanics (DEV SAMPLE)
+# #137 - House Mechanics (DEV SAMPLE)
 
 Sample fixture for local development only. Production content lives in Google Cloud Storage.
 

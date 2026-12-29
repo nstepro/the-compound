@@ -7,7 +7,7 @@ export function Shady() {
   return (
     <article className="house-page">
       <header className="house-page__head">
-        <h1 className="house-page__title">The Shady Sheddy</h1>
+        <h1 className="house-page__title">#141</h1>
         <div className="house-page__meta">Members only · House mechanics</div>
       </header>
       <div className="house-sheet">

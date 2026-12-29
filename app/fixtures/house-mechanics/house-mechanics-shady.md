@@ -1,4 +1,4 @@
-# The Shady Sheddy - House Mechanics (DEV SAMPLE)
+# #141 - House Mechanics (DEV SAMPLE)
 
 Sample fixture for local development only. Production content lives in Google Cloud Storage.
 

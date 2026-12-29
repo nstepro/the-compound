@@ -43,7 +43,7 @@ function AppContent() {
               <ProtectedRoute
                 requiredRole="guest"
                 title="Access Required"
-                subtitle="Please enter the password to access Shady content."
+                subtitle="Please enter the password to access #141 content."
               >
                 <Shady />
               </ProtectedRoute>
@@ -55,7 +55,7 @@ function AppContent() {
               <ProtectedRoute
                 requiredRole="guest"
                 title="Access Required"
-                subtitle="Please enter the password to access Lofty content."
+                subtitle="Please enter the password to access #137 content."
               >
                 <Lofty />
               </ProtectedRoute>

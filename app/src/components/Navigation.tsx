@@ -2,8 +2,8 @@ import { Link, useLocation } from 'react-router-dom';
 
 const LINKS = [
   { path: '/places', label: 'Places' },
-  { path: '/shady', label: 'Shady (#142)' },
-  { path: '/lofty', label: 'Lofty (#137)' },
+  { path: '/shady', label: '#141' },
+  { path: '/lofty', label: '#137' },
   { path: '/tides', label: 'Tides' }
 ];
 
