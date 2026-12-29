@@ -117,10 +117,10 @@ GUEST_PASSWORD_HASH=your_bcrypt_guest_password_hash
 RATE_LIMIT_WINDOW_MS=900000
 RATE_LIMIT_MAX_ATTEMPTS=5
 
-# Google Cloud Storage Configuration (optional)
+# Google Cloud Storage Configuration (optional; false for local-only files)
 GOOGLE_CLOUD_STORAGE_BUCKET=compound-places-storage
 GOOGLE_CLOUD_STORAGE_FILE_NAME=compound-places.json
-GOOGLE_CLOUD_STORAGE_ENABLED=true
+GOOGLE_CLOUD_STORAGE_ENABLED=false
 ```
 
 ## Heroku Deployment
