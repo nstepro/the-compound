@@ -53,6 +53,8 @@ export function PlaceCard({ place, adStyle, isOpen, onToggle }: PlaceCardProps) 
     place.starred ? 'has-stamp' : '',
     hasPhoto ? 'has-photo' : '',
     hasDrawing ? 'has-drawing' : '',
+    place.tagline ? 'has-tagline' : '',
+    place.quote ? 'has-quote' : '',
     isOpen ? 'is-open' : ''
   ]
     .filter(Boolean)

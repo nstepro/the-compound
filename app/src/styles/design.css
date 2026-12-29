@@ -840,8 +840,10 @@ body {
 .ads-wall.is-list .ad .ad__top,
 .ads-wall.is-list .ad .ad__tags,
   .ads-wall.is-list .ad .ad__art,
-  .ads-wall.is-list .ad .ad__quote,
   .ads-wall.is-list .ad .ad__sketch { display: none; }
+.ads-wall.is-list .ad .ad__quote { display: none; }
+.ads-wall.is-list .ad.has-quote:not(.has-tagline) .ad__quote,
+.ads-wall.is-list .ad.is-open .ad__quote { display: block; }
 .ads-wall.is-list .ad .ad__lead,
 .ads-wall.is-list .ad .ad__lead-copy { display: contents; }
 .ads-wall.is-list .ad .ad__name {
@@ -877,6 +879,24 @@ body {
   justify-content: flex-end;
   font-size: 0.72rem;
 }
+.ads-wall.is-list .ad .ad__quote {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  padding: 0 0 0 17px;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+.ads-wall.is-list .ad.is-open .ad__quote {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 4px 0 2px;
+  padding: 2px 0 2px 22px;
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+.ads-wall.is-list .ad.is-open .ad__quote::before { left: 0; top: -2px; }
 .ads-wall.is-list .ad .ad__dots { display: none; }
 /* Inline YES! marker instead of the circular stamp so rows stay one line tall */
 .ads-wall.is-list .ad .ad__stamp { display: none; }
@@ -894,6 +914,7 @@ body {
   vertical-align: 0.2em;
 }
 .ads-wall.is-list .ad .ad__details { grid-column: 1 / -1; grid-row: 2; }
+.ads-wall.is-list .ad.is-open.has-quote .ad__details { grid-row: 3; }
 
 /* ------------------------------------------------------------- Map view
    Stubbed for design iteration. Riff knobs:
