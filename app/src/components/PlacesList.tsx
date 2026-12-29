@@ -129,7 +129,7 @@ export function PlacesList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
-  const [view, setView] = useState<ViewMode>('map');
+  const [view, setView] = useState<ViewMode>('ads');
   const [shown, setShown] = useState(PER_PAGE);
   const [openId, setOpenId] = useState<string | null>(null);
 

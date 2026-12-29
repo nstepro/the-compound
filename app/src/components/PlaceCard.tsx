@@ -115,6 +115,14 @@ export function PlaceCard({ place, adStyle, isOpen, onToggle }: PlaceCardProps) 
       )}
 
       <div className="ad__details" hidden={!isOpen}>
+        {(place.category || place.type || tags) && (
+          <div className="ad__drill-meta">
+            {(place.category || place.type) && (
+              <span className="ad__eyebrow">{place.category || place.type}</span>
+            )}
+            {tags && <span className="ad__tags">{tags}</span>}
+          </div>
+        )}
         {place.address && (
           <div>
             <span className="ad__k">Where</span> {place.address}
