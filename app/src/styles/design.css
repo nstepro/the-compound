@@ -283,24 +283,36 @@ body {
 .home-ad__art .drawing--sailboat { width: 42px; height: 43px; }
 .home-ad__art .drawing--lobster { width: 54px; height: 35px; }
 
-.home-ad--inverted { background: var(--ink); color: var(--paper); border: 2px solid var(--ink); }
-.home-ad--inverted .drawing { filter: invert(1) sepia(0.18) saturate(0.75) brightness(0.96); }
-.home-ad--inverted .home-ad__name {
+/* Side-by-side tile: drawing in a ruled rail, left-aligned type */
+.home-ad.frame--box { padding: 20px 18px; text-align: left; }
+.home-ad--side {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 4px;
+  align-content: center;
+}
+.home-ad--side .home-ad__art {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  align-self: center;
+  height: auto;
+  margin: 0;
+  padding-right: 14px;
+  border-right: 1px solid var(--ink);
+}
+.home-ad--side .home-ad__kicker,
+.home-ad--side .home-ad__name,
+.home-ad--side .home-ad__sub { grid-column: 2; }
+.home-ad--side .home-ad__name {
   font-family: var(--font-grot);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.015em;
+  font-size: clamp(1.45rem, 2.4vw, 1.85rem);
+  line-height: 1;
 }
-.home-ad--inverted .home-ad__kicker,
-.home-ad--inverted .home-ad__sub { color: #cdc4ae; }
-.home-ad--inverted:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--card);
-}
-.home-ad--inverted:hover .home-ad__name { color: var(--card); }
-.home-ad--inverted:hover .home-ad__kicker,
-.home-ad--inverted:hover .home-ad__sub { color: var(--card); }
+.home-ad--side .home-ad__sub { font-size: 0.8rem; }
 
 /* ------------------------------------------------------------------ Places */
 .page-head { text-align: center; margin-bottom: 24px; }

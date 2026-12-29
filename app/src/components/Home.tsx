@@ -82,7 +82,7 @@ export function Home() {
           <span className="home-ad__name">#141</span>
           <span className="home-ad__sub">Luxury Resort Lodging</span>
         </Link>
-        <Link className="home-ad home-ad--inverted" to="/lofty">
+        <Link className="home-ad home-ad--side frame--box" to="/lofty">
           <span className="home-ad__art" aria-hidden="true">
             <img className="drawing drawing--seal" src={DRAWING_SRC.seal} alt="" />
           </span>
